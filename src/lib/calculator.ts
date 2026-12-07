@@ -326,8 +326,11 @@ export function calculateQuote(
   const totalWithFailure = failureRateDec < 1 ? directProductionSubtotal / (1 - failureRateDec) : directProductionSubtotal;
   const failureCost = Math.max(0, totalWithFailure - directProductionSubtotal);
 
-  // 4. Consumíveis extras
-  const consumablesCost = consumables.reduce((sum, c) => sum + (Number(c.cost) || 0), 0);
+  // 4. Consumíveis e itens não impressos extras (quantidade x custo unitário)
+  const consumablesCost = consumables.reduce((sum, c) => {
+    const qty = c.quantity === undefined || c.quantity === null ? 1 : Math.max(0, Number(c.quantity) || 0);
+    return sum + (Number(c.cost) || 0) * qty;
+  }, 0);
 
   // 5. Custo da Mão de Obra
   const laborMinutes = laborActivities.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0);
@@ -372,6 +375,7 @@ export function calculateQuote(
     taxesPercent: (taxesCost / denominator) * 100,
     feesPercent: ((platformFeesCost + cardFeesCost) / denominator) * 100,
     profitPercent: (profitCost / denominator) * 100,
+    consumablesPercent: (consumablesCost / denominator) * 100,
   };
 
   return {
@@ -440,6 +444,16 @@ export function generateWhatsAppLink(phone: string, message: string): string {
   return `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`;
 }
 
+function formatConsumablesWhatsAppBlock(consumables?: ConsumableItem[]): string {
+  const active = (consumables || []).filter((c) => c.name?.trim() && (Number(c.cost) || 0) > 0);
+  if (active.length === 0) return '';
+  const lines = active.map((c) => {
+    const qty = c.quantity === undefined || c.quantity === null ? 1 : Math.max(1, Number(c.quantity) || 1);
+    return `  ▫️ ${qty > 1 ? `${qty}x ` : ''}*${c.name.trim()}*`;
+  });
+  return `\n🧩 *Itens Extras / Acessórios Inclusos:*\n${lines.join('\n')}\n`;
+}
+
 /**
  * Gera mensagem formatada da proposta comercial para envio no WhatsApp
  */
@@ -448,12 +462,13 @@ export function formatWhatsAppProposalMessage(params: {
   customerName: string;
   date?: string;
   items: QuoteItem[];
+  consumables?: ConsumableItem[];
   materials?: Material[];
   finalPrice: number;
   shippingCost?: number;
   notes?: string;
 }): string {
-  const { quoteNumber, customerName, date, items, materials = [], finalPrice, shippingCost = 0, notes } = params;
+  const { quoteNumber, customerName, date, items, consumables = [], materials = [], finalPrice, shippingCost = 0, notes } = params;
   
   const itemsList = items
     .map((item, idx) => {
@@ -463,6 +478,7 @@ export function formatWhatsAppProposalMessage(params: {
     })
     .join('\n');
 
+  const extrasText = formatConsumablesWhatsAppBlock(consumables);
   const notesText = notes ? `\n📌 *Observações:* ${notes}\n` : '';
   const shippingText = shippingCost > 0 ? `📦 *Frete / Envio:* ${formatCurrency(shippingCost)}\n` : '';
 
@@ -472,7 +488,7 @@ export function formatWhatsAppProposalMessage(params: {
 
 📋 *Peças Inclusas:*
 ${itemsList}
-${notesText}${shippingText}
+${extrasText}${notesText}${shippingText}
 💰 *Valor Total do Pedido:* ${formatCurrency(finalPrice)}
 ✅ *Prazo de Validade:* 15 dias corridos
 💳 *Formas de Pagamento:* PIX, Cartão ou Transferência
@@ -492,6 +508,7 @@ export function formatWhatsAppRevisedQuoteMessage(params: {
   revisedPrice: number;
   revisionNotes?: string;
   items: QuoteItem[];
+  consumables?: ConsumableItem[];
   materials?: Material[];
   shippingCost?: number;
 }): string {
@@ -503,6 +520,7 @@ export function formatWhatsAppRevisedQuoteMessage(params: {
     revisedPrice,
     revisionNotes,
     items,
+    consumables = [],
     materials = [],
     shippingCost = 0,
   } = params;
@@ -525,6 +543,7 @@ export function formatWhatsAppRevisedQuoteMessage(params: {
     })
     .join('\n');
 
+  const extrasText = formatConsumablesWhatsAppBlock(consumables);
   const notesBlock = revisionNotes
     ? `\n📝 *Observação Técnica do Maker:*\n"${revisionNotes.trim()}"\n`
     : '';
@@ -543,7 +562,7 @@ Fiz a análise técnica e o fatiamento detalhado do seu pedido para o modelo:
 ${notesBlock}
 📋 *Parâmetros Reais de Produção:*
 ${itemsList}
-${shippingText}
+${extrasText}${shippingText}
 Você também pode conferir e acompanhar seu pedido no nosso portal:
 🌐 https://bagrelab.pampo.tech
 

@@ -228,6 +228,7 @@ Prazo de produção: 1 a 2 dias úteis.`;
           quoteNumber={selectedQuote.quoteNumber}
           date={selectedQuote.date}
           items={selectedQuote.items}
+          consumables={selectedQuote.consumables}
           materials={materials}
           printers={printers}
           calculation={selectedQuote.calculation}

@@ -93,7 +93,11 @@ export const QuoteRevisionModal: React.FC<QuoteRevisionModalProps> = ({
       ? quote.laborActivities
       : defaultLaborActivities
   );
-  const [consumables] = useState<ConsumableItem[]>(quote.consumables || []);
+  const [consumables, setConsumables] = useState<ConsumableItem[]>(() =>
+    (quote.consumables || [])
+      .filter((c) => c.name?.trim() || (Number(c.cost) || 0) > 0)
+      .map((c) => ({ ...c, quantity: c.quantity ?? 1 }))
+  );
   const [profitMarginPercent, setProfitMarginPercent] = useState<number>(
     quote.profitMarginPercent ?? settings.defaultProfitMarginPercent ?? 50
   );
@@ -158,6 +162,31 @@ export const QuoteRevisionModal: React.FC<QuoteRevisionModalProps> = ({
   const handleRemoveItem = (index: number) => {
     if (items.length <= 1) return;
     setItems((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  // Non-printed items / accessories handlers
+  const handleAddConsumable = (presetName?: string) => {
+    setConsumables((prev) => [
+      ...prev,
+      {
+        id: `rev-cons-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: presetName || '',
+        quantity: 1,
+        cost: 0,
+      },
+    ]);
+  };
+
+  const handleUpdateConsumable = (index: number, field: keyof ConsumableItem, value: any) => {
+    setConsumables((prev) => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], [field]: value };
+      return copy;
+    });
+  };
+
+  const handleRemoveConsumable = (index: number) => {
+    setConsumables((prev) => prev.filter((_, i) => i !== index));
   };
 
   // Quick revision notes templates
@@ -465,6 +494,105 @@ export const QuoteRevisionModal: React.FC<QuoteRevisionModalProps> = ({
             </div>
           </div>
 
+          {/* Section: Non-Printed Extra Items / Accessories */}
+          <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 font-mono">
+                  Itens Não Impressos (Bolsa, Ímã, Parafuso, etc.)
+                </h3>
+                <span className="text-[11px] text-slate-500">
+                  Acessórios e insumos extras entram no custo real e recebem a margem de lucro.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAddConsumable()}
+                className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Adicionar Extra</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['Ímã de Neodímio', 'Parafuso / Porca', 'Bolsa / Sacola', 'Argola / Chaveiro'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => handleAddConsumable(preset)}
+                  className="px-2 py-0.5 rounded-md bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-800 border border-slate-200 hover:border-teal-300 text-[10px] font-medium transition-colors cursor-pointer"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
+
+            {consumables.length > 0 && (
+              <div className="space-y-2 pt-1">
+                {consumables.map((extra, idx) => (
+                  <div
+                    key={extra.id || idx}
+                    className="bg-white border border-slate-200 rounded-lg p-2.5 grid grid-cols-12 gap-2 items-end text-xs"
+                  >
+                    <div className="col-span-12 sm:col-span-6">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Descrição
+                      </label>
+                      <input
+                        type="text"
+                        value={extra.name}
+                        onChange={(e) => handleUpdateConsumable(idx, 'name', e.target.value)}
+                        placeholder="Ex: Ímã 6x3mm, Bolsa..."
+                        className="w-full bg-slate-50 border border-slate-300 rounded-md py-1 px-2 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Qtd
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={extra.quantity ?? 1}
+                        onChange={(e) =>
+                          handleUpdateConsumable(idx, 'quantity', Math.max(0, parseInt(e.target.value, 10) || 0))
+                        }
+                        className="w-full bg-slate-50 border border-slate-300 rounded-md py-1 px-2 text-xs font-mono font-bold text-center text-slate-900"
+                      />
+                    </div>
+                    <div className="col-span-6 sm:col-span-3">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Unit. (R$)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={extra.cost || ''}
+                        onChange={(e) =>
+                          handleUpdateConsumable(idx, 'cost', Math.max(0, parseFloat(e.target.value) || 0))
+                        }
+                        placeholder="0,00"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-md py-1 px-2 text-xs font-mono font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1 flex justify-end pb-1">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveConsumable(idx)}
+                        className="text-slate-400 hover:text-rose-600 p-1 rounded cursor-pointer"
+                        title="Remover extra"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Section: Margin & Shipping */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
             <div>
@@ -566,6 +694,7 @@ export const QuoteRevisionModal: React.FC<QuoteRevisionModalProps> = ({
                   onOpenInFullCalculator({
                     ...quote,
                     items,
+                    consumables,
                     profitMarginPercent,
                     shippingCost,
                     revisionNotes,

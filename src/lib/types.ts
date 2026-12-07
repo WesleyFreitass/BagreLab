@@ -142,7 +142,8 @@ export interface LaborActivity {
 export interface ConsumableItem {
   id: string;
   name: string;
-  cost: number;
+  quantity?: number;
+  cost: number; // Custo unitário em R$
 }
 
 export interface QuoteItem {
@@ -188,6 +189,7 @@ export interface QuoteCalculationResult {
     taxesPercent: number;
     feesPercent: number;
     profitPercent: number;
+    consumablesPercent?: number;
   };
 }
 

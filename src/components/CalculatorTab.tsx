@@ -15,7 +15,6 @@ import {
   formatHours,
   formatWhatsAppProposalMessage,
   defaultLaborActivities,
-  defaultConsumables,
 } from '../lib/calculator';
 import { sendWhatsAppMessageApi, parseMakerWorldUrl } from '../lib/api';
 import { ProposalModal } from './ProposalModal';
@@ -37,6 +36,7 @@ import {
   Sparkles,
   Box,
   Wrench,
+  Package,
 } from 'lucide-react';
 
 interface CalculatorTabProps {
@@ -79,9 +79,9 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
   // Items / Mesas - Starts empty per user request
   const [items, setItems] = useState<QuoteItem[]>([]);
 
-  // Labor activities & Consumables
+  // Labor activities & Non-printed extra items / consumables
   const [laborActivities, setLaborActivities] = useState<LaborActivity[]>(defaultLaborActivities);
-  const [consumables] = useState<ConsumableItem[]>(defaultConsumables);
+  const [consumables, setConsumables] = useState<ConsumableItem[]>([]);
 
   // Commercial indices
   const [profitMarginPercent, setProfitMarginPercent] = useState(settings.defaultProfitMarginPercent || 50);
@@ -114,6 +114,12 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       if (q.customerId) setSelectedCustomerId(q.customerId);
       if (q.profitMarginPercent !== undefined) setProfitMarginPercent(q.profitMarginPercent);
       if (q.shippingCost !== undefined) setShippingCost(q.shippingCost);
+      if (Array.isArray(q.consumables)) {
+        const activeExtras = q.consumables
+          .filter((c) => c.name?.trim() || (Number(c.cost) || 0) > 0)
+          .map((c) => ({ ...c, quantity: c.quantity ?? 1 }));
+        setConsumables(activeExtras);
+      }
     }
     if (importedData?.items && importedData.items.length > 0) {
       setItems(importedData.items);
@@ -209,6 +215,25 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
     );
   };
 
+  // Non-printed items / accessories CRUD
+  const handleAddConsumable = (presetName?: string) => {
+    const newExtra: ConsumableItem = {
+      id: `cons-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: presetName || '',
+      quantity: 1,
+      cost: 0,
+    };
+    setConsumables((prev) => [...prev, newExtra]);
+  };
+
+  const handleUpdateConsumable = (id: string, updates: Partial<ConsumableItem>) => {
+    setConsumables((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
+  };
+
+  const handleRemoveConsumable = (id: string) => {
+    setConsumables((prev) => prev.filter((c) => c.id !== id));
+  };
+
   // Customer Selection
   const handleCustomerSelect = (id: string) => {
     setSelectedCustomerId(id);
@@ -266,6 +291,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       customerName,
       date,
       items,
+      consumables,
       materials,
       finalPrice: calculation.finalPriceWithShipping || calculation.salePriceCash,
       shippingCost: calculation.shippingCost,
@@ -301,6 +327,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       customerName,
       date,
       items,
+      consumables,
       materials,
       finalPrice: calculation.finalPriceWithShipping || calculation.salePriceCash,
       shippingCost: calculation.shippingCost,
@@ -764,6 +791,152 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
             </div>
           </div>
 
+          {/* Non-printed items / accessories & supplies */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center shrink-0 mt-0.5">
+                  <Package className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900">
+                    Itens Não Impressos / Acessórios & Insumos
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Bolsa, ímã, parafuso, argola, inserto, cola, embalagem — entram no custo de produção e recebem sua margem.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleAddConsumable()}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs shadow-2xs cursor-pointer transition-colors shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Adicionar Item Extra</span>
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              {/* Quick add chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                  Atalhos rápidos:
+                </span>
+                {[
+                  'Ímã de Neodímio',
+                  'Parafuso / Porca',
+                  'Bolsa / Sacola',
+                  'Argola / Chaveiro',
+                  'Inserto Metálico',
+                  'Cola / Acabamento',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleAddConsumable(preset)}
+                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-800 hover:border-teal-300 border border-slate-200 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer"
+                  >
+                    + {preset}
+                  </button>
+                ))}
+              </div>
+
+              {consumables.length === 0 ? (
+                <div className="py-5 px-4 bg-slate-50/70 rounded-xl border border-dashed border-slate-200 text-center text-[11px] text-slate-500">
+                  Nenhum item não impresso adicionado. Clique em <strong>+ Adicionar Item Extra</strong> ou use um dos atalhos acima para incluir bolsas, ímãs, parafusos ou outros componentes no orçamento DRE.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {consumables.map((extra) => {
+                    const qty = extra.quantity === undefined || extra.quantity === null ? 1 : Math.max(0, Number(extra.quantity) || 0);
+                    const unitCost = Number(extra.cost) || 0;
+                    const subtotal = qty * unitCost;
+
+                    return (
+                      <div
+                        key={extra.id}
+                        className="bg-slate-50/80 border border-slate-200 rounded-xl p-3 grid grid-cols-12 gap-2.5 items-end text-xs"
+                      >
+                        <div className="col-span-12 sm:col-span-5">
+                          <label className="text-[10px] font-semibold uppercase text-slate-500 block mb-1">
+                            Descrição do Item
+                          </label>
+                          <input
+                            type="text"
+                            value={extra.name}
+                            onChange={(e) => handleUpdateConsumable(extra.id, { name: e.target.value })}
+                            placeholder="Ex: Ímã 6x3mm, Parafuso M3, Bolsa Kraft..."
+                            className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
+                          />
+                        </div>
+
+                        <div className="col-span-4 sm:col-span-2">
+                          <label className="text-[10px] font-semibold uppercase text-slate-500 block mb-1">
+                            Qtd
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={extra.quantity ?? 1}
+                            onChange={(e) =>
+                              handleUpdateConsumable(extra.id, {
+                                quantity: Math.max(0, parseInt(e.target.value, 10) || 0),
+                              })
+                            }
+                            className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 font-mono font-semibold text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-teal-500"
+                          />
+                        </div>
+
+                        <div className="col-span-5 sm:col-span-3">
+                          <label className="text-[10px] font-semibold uppercase text-slate-500 block mb-1">
+                            Custo Unit. (R$)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={extra.cost || ''}
+                            onChange={(e) =>
+                              handleUpdateConsumable(extra.id, {
+                                cost: Math.max(0, parseFloat(e.target.value) || 0),
+                              })
+                            }
+                            placeholder="0,00"
+                            className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                          />
+                        </div>
+
+                        <div className="col-span-3 sm:col-span-2 flex items-center justify-between gap-1 pb-1">
+                          <span className="font-mono font-bold text-teal-800 text-[11px] truncate" title="Subtotal do item">
+                            {formatCurrency(subtotal)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveConsumable(extra.id)}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                            title="Remover item extra"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs px-1">
+                    <span className="font-semibold text-slate-600">Total em Itens Não Impressos (Custo):</span>
+                    <span className="font-mono font-bold text-teal-700">
+                      {formatCurrency(calculation.consumablesCost)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Labor & Finishing Activities (Collapsible) */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
             <button
@@ -901,6 +1074,9 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                 <div style={{ width: `${Math.max(2, calculation.breakdown.electricityPercent)}%` }} className="bg-amber-400 h-full" title={`Energia: ${calculation.breakdown.electricityPercent.toFixed(1)}%`} />
                 <div style={{ width: `${Math.max(2, calculation.breakdown.failurePercent)}%` }} className="bg-rose-400 h-full" title={`Falhas: ${calculation.breakdown.failurePercent.toFixed(1)}%`} />
                 <div style={{ width: `${Math.max(2, calculation.breakdown.laborPercent)}%` }} className="bg-purple-500 h-full" title={`Mão de Obra: ${calculation.breakdown.laborPercent.toFixed(1)}%`} />
+                {calculation.consumablesCost > 0 && (
+                  <div style={{ width: `${Math.max(2, calculation.breakdown.consumablesPercent || 0)}%` }} className="bg-teal-500 h-full" title={`Itens Não Impressos: ${(calculation.breakdown.consumablesPercent || 0).toFixed(1)}%`} />
+                )}
                 <div style={{ width: `${Math.max(2, calculation.breakdown.profitPercent)}%` }} className="bg-emerald-500 h-full" title={`Lucro: ${calculation.breakdown.profitPercent.toFixed(1)}%`} />
               </div>
             </div>
@@ -953,6 +1129,16 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                 </span>
                 <span className="font-mono font-semibold text-slate-900">
                   {formatCurrency(calculation.laborCost)} ({calculation.breakdown.laborPercent.toFixed(1)}%)
+                </span>
+              </div>
+
+              <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                <span className="text-slate-600 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
+                  <span>6. Itens Não Impressos / Acessórios</span>
+                </span>
+                <span className="font-mono font-semibold text-slate-900">
+                  {formatCurrency(calculation.consumablesCost)} ({(calculation.breakdown.consumablesPercent || 0).toFixed(1)}%)
                 </span>
               </div>
 
@@ -1051,6 +1237,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
         quoteNumber={quoteNumber}
         date={date}
         items={items}
+        consumables={consumables}
         materials={materials}
         printers={printers}
         calculation={calculation}

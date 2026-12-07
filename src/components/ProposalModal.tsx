@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, Printer as PrintIcon, Check, Copy, MessageSquare, Wrench } from 'lucide-react';
-import { QuoteCalculationResult, QuoteItem, Material, Printer, SavedQuote } from '../lib/types';
+import { QuoteCalculationResult, QuoteItem, ConsumableItem, Material, Printer, SavedQuote } from '../lib/types';
 import { formatCurrency, formatHours, formatWhatsAppProposalMessage } from '../lib/calculator';
 import { sendWhatsAppMessageApi } from '../lib/api';
 
@@ -14,6 +14,7 @@ interface ProposalModalProps {
   quoteNumber?: string;
   date?: string;
   items?: QuoteItem[];
+  consumables?: ConsumableItem[];
   materials: Material[];
   printers: Printer[];
   calculation?: QuoteCalculationResult;
@@ -39,6 +40,9 @@ export const ProposalModal: React.FC<ProposalModalProps> = ({
   const quoteNumber = quote?.quoteNumber || props.quoteNumber || 'ORC-001';
   const date = quote?.date || props.date || new Date().toLocaleDateString('pt-BR');
   const items = quote?.items || props.items || [];
+  const consumables = (quote?.consumables || props.consumables || []).filter(
+    (c) => c.name?.trim() && (Number(c.cost) || 0) > 0
+  );
   const calculation = quote?.calculation || props.calculation!;
   const notes = quote?.notes || props.notes;
 
@@ -61,6 +65,7 @@ export const ProposalModal: React.FC<ProposalModalProps> = ({
       customerName,
       date,
       items,
+      consumables,
       materials,
       finalPrice: calculation.finalPriceWithShipping || calculation.salePriceCash,
       shippingCost: calculation.shippingCost,
@@ -80,22 +85,17 @@ export const ProposalModal: React.FC<ProposalModalProps> = ({
   };
 
   const handleCopySummary = () => {
-    const text = `*Orçamento de Impressão 3D #${quoteNumber}*
-Cliente: ${customerName || 'Cliente'}
-Data: ${date}
-
-Itens:
-${items
-  .map((i) => {
-    const mat = materials.find((m) => m.id === i.materialId);
-    return `• ${i.name || 'Peça'}: ${i.weightGrams}g (${mat?.name || 'PLA'}) - Tempo: ${i.printHours}h ${i.printMinutes}m`;
-  })
-  .join('\n')}
-
-*Total à Vista:* ${formatCurrency(calculation.salePriceCash)}
-${calculation.shippingCost > 0 ? `Frete: ${formatCurrency(calculation.shippingCost)}\n*Total com Frete:* ${formatCurrency(calculation.finalPriceWithShipping)}` : ''}
-
-Prazo de Produção: 1 a 2 dias úteis após aprovação.`;
+    const text = formatWhatsAppProposalMessage({
+      quoteNumber,
+      customerName,
+      date,
+      items,
+      consumables,
+      materials,
+      finalPrice: calculation.finalPriceWithShipping || calculation.salePriceCash,
+      shippingCost: calculation.shippingCost,
+      notes,
+    });
 
     navigator.clipboard.writeText(text);
     setCopied(true);
@@ -252,6 +252,28 @@ Prazo de Produção: 1 a 2 dias úteis após aprovação.`;
                         </td>
                         <td className="py-3 px-4 text-right font-mono text-slate-700">
                           {formatHours(hours)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {consumables.map((extra, idx) => {
+                    const qty = extra.quantity === undefined || extra.quantity === null ? 1 : Math.max(1, Number(extra.quantity) || 1);
+                    return (
+                      <tr key={extra.id || `extra-${idx}`} className="bg-teal-50/30 hover:bg-teal-50/60">
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">
+                          {qty > 1 ? `${qty}x ` : ''}{extra.name}
+                        </td>
+                        <td className="py-2.5 px-3 text-teal-700 font-medium">
+                          Acessório / Extra
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-400">
+                          Não impresso
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                          —
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono text-slate-500">
+                          —
                         </td>
                       </tr>
                     );

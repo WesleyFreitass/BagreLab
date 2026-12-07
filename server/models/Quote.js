@@ -91,6 +91,7 @@ const quoteSchema = new mongoose.Schema(
       {
         id: String,
         name: String,
+        quantity: { type: Number, default: 1 },
         cost: Number,
       },
     ],
@@ -132,6 +133,7 @@ const quoteSchema = new mongoose.Schema(
         taxesPercent: Number,
         feesPercent: Number,
         profitPercent: Number,
+        consumablesPercent: Number,
       },
     },
   },

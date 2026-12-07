@@ -288,6 +288,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
       revisedPrice: q.calculation?.finalPriceWithShipping || q.calculation?.salePriceCash || 0,
       revisionNotes: q.revisionNotes,
       items: q.items,
+      consumables: q.consumables,
       materials,
       shippingCost: q.shippingCost,
     });
