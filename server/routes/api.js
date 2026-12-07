@@ -485,10 +485,49 @@ router.post('/makerworld/parse', async (req, res) => {
 
 // --- MERCADO PAGO: INTEGRAÇÃO PIX ---
 
+// 0. Dados públicos e seguros do orçamento para link direto de pagamento (?pagar=<quoteId>)
+router.get('/payments/public/:quoteId', async (req, res) => {
+  try {
+    const { quoteId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(quoteId)) {
+      return res.status(404).json({ error: 'Link de pagamento inválido ou orçamento não encontrado.' });
+    }
+
+    const quote = await QuoteModel.findById(quoteId);
+    if (!quote) {
+      return res.status(404).json({ error: 'Orçamento não encontrado.' });
+    }
+
+    return res.json({
+      success: true,
+      quote: {
+        id: quote._id.toString(),
+        quoteNumber: quote.quoteNumber,
+        customerName: quote.customerName,
+        date: quote.date,
+        status: quote.status,
+        paymentStatus: quote.paymentStatus,
+        paidAt: quote.paidAt,
+        quantity: quote.quantity || 1,
+        isRevised: !!quote.isRevised,
+        revisionNotes: quote.revisionNotes || '',
+        finalAmount: Number((quote.calculation?.finalPriceWithShipping || quote.calculation?.salePriceCash || 0).toFixed(2)),
+        modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name || 'Impressão 3D',
+        coverUrl: quote.makerWorldData?.coverUrl || null,
+        items: (quote.items || []).map((i) => ({ name: i.name, quantity: i.quantity || 1 })),
+        pixPayment: quote.pixPayment || null,
+      },
+    });
+  } catch (err) {
+    console.error('Erro na rota /payments/public:', err);
+    return res.status(500).json({ error: 'Erro ao consultar dados de pagamento: ' + err.message });
+  }
+});
+
 // 1. Criar Cobrança Pix para um Orçamento
 router.post('/payments/pix', async (req, res) => {
   try {
-    const { quoteId } = req.body;
+    const { quoteId, fromMaker = false, expiresInHours = 24 } = req.body;
     if (!quoteId) {
       return res.status(400).json({ error: 'quoteId é obrigatório' });
     }
@@ -519,20 +558,32 @@ router.post('/payments/pix', async (req, res) => {
 
     // Bloqueio de segurança: o cliente só pode pagar após o Maker ter revisado ou aprovado o pedido
     const isApprovedOrRevised = quote.isRevised || quote.status === 'awaiting_payment' || quote.status === 'approved';
-    if (!isApprovedOrRevised && quote.status === 'pending_review') {
+    if (!fromMaker && !isApprovedOrRevised && quote.status === 'pending_review') {
       return res.status(400).json({
         error: 'Este pedido ainda está em análise técnica pelo Maker. O pagamento só é liberado após a conferência e aprovação do orçamento.',
         blocked: true,
       });
     }
 
-    // Se já existe um pagamento Pix pendente criado há menos de 25 minutos, reutiliza
+    const safeHours = Math.min(72, Math.max(0.5, Number(expiresInHours) || 24));
+
+    // Se já existe um pagamento Pix pendente com pelo menos 15 min restantes e mesmo valor, reutiliza
+    const hasEnoughValidity =
+      quote.pixPayment?.expiresAt &&
+      new Date(quote.pixPayment.expiresAt) > new Date(Date.now() + 15 * 60 * 1000);
+    const hasSameAmount =
+      !quote.pixPayment?.amount || Math.abs(Number(quote.pixPayment.amount) - amount) < 0.01;
+
     if (
       quote.pixPayment?.qrCode &&
       quote.pixPayment?.status === 'pending' &&
-      quote.pixPayment?.expiresAt &&
-      new Date(quote.pixPayment.expiresAt) > new Date()
+      hasEnoughValidity &&
+      hasSameAmount
     ) {
+      if (fromMaker && (quote.status === 'pending_review' || quote.status === 'draft')) {
+        quote.status = 'awaiting_payment';
+        await quote.save();
+      }
       return res.json({
         success: true,
         reused: true,
@@ -553,8 +604,8 @@ router.post('/payments/pix', async (req, res) => {
     const firstName = customerParts[0] || 'Cliente';
     const lastName = customerParts.length > 1 ? customerParts.slice(1).join(' ') : 'BagreLab';
 
-    // Expiração em 30 minutos
-    const expirationDate = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    // Expiração padrão de 24h (entre 30 min e 72h) para cliente abrir WhatsApp com calma
+    const expirationDate = new Date(Date.now() + safeHours * 60 * 60 * 1000).toISOString();
 
     const mpPayload = {
       transaction_amount: amount,
@@ -592,6 +643,7 @@ router.post('/payments/pix', async (req, res) => {
 
     const pixData = {
       paymentId: mpData.id ? mpData.id.toString() : null,
+      amount,
       qrCode: mpData.point_of_interaction?.transaction_data?.qr_code || null,
       qrCodeBase64: mpData.point_of_interaction?.transaction_data?.qr_code_base64 || null,
       ticketUrl: mpData.point_of_interaction?.transaction_data?.ticket_url || null,
@@ -601,7 +653,7 @@ router.post('/payments/pix', async (req, res) => {
     };
 
     quote.pixPayment = pixData;
-    // Se o pedido ainda estava em pending_review, avança para awaiting_payment
+    // Se o pedido ainda estava em pending_review ou draft, avança para awaiting_payment
     if (quote.status === 'pending_review' || quote.status === 'draft') {
       quote.status = 'awaiting_payment';
     }

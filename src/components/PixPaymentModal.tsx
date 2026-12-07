@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { SavedQuote, PixPaymentData } from '../lib/types';
-import { formatCurrency } from '../lib/calculator';
+import {
+  formatCurrency,
+  buildWhatsAppUrl,
+  formatWhatsAppPixChargeMessage,
+  getPublicPixLink,
+} from '../lib/calculator';
 import { createPixPaymentApi, checkPixPaymentStatusApi } from '../lib/api';
 import {
   X,
@@ -14,12 +19,16 @@ import {
   MessageSquare,
   ShieldCheck,
   Zap,
+  Send,
+  Link2,
 } from 'lucide-react';
 
 interface PixPaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   quote: SavedQuote | null;
+  isMakerView?: boolean;
+  onPixGenerated?: (updatedQuote: SavedQuote) => void;
   onPaymentSuccess?: (quoteId: string) => void;
 }
 
@@ -27,6 +36,8 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
   isOpen,
   onClose,
   quote,
+  isMakerView = false,
+  onPixGenerated,
   onPaymentSuccess,
 }) => {
   const [pixData, setPixData] = useState<PixPaymentData | null>(null);
@@ -34,10 +45,11 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [missingConfig, setMissingConfig] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [isApproved, setIsApproved] = useState(false);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
 
-  const quoteId = quote?.id || quote?._id;
+  const quoteId = quote?.id || quote?._id || '';
   const finalVal =
     quote?.calculation?.finalPriceWithShipping || quote?.calculation?.salePriceCash || 0;
 
@@ -48,6 +60,8 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
       setIsApproved(false);
       setErrorMessage(null);
       setMissingConfig(false);
+      setCopied(false);
+      setCopiedLink(false);
       if (pollingRef.current) clearInterval(pollingRef.current);
       return;
     }
@@ -57,8 +71,18 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
       return;
     }
 
-    // Se o pedido já possui um Pix válido salvo
-    if (quote.pixPayment?.qrCodeBase64 && quote.pixPayment.status !== 'approved') {
+    const expiresMs = quote.pixPayment?.expiresAt ? new Date(quote.pixPayment.expiresAt).getTime() : 0;
+    const hasEnoughValidity = expiresMs > Date.now() + 15 * 60 * 1000;
+    const hasSameAmount =
+      !quote.pixPayment?.amount || Math.abs(Number(quote.pixPayment.amount) - finalVal) < 0.01;
+
+    // Se o pedido já possui um Pix válido salvo com valor compatível e validade suficiente
+    if (
+      quote.pixPayment?.qrCodeBase64 &&
+      quote.pixPayment.status !== 'approved' &&
+      hasEnoughValidity &&
+      hasSameAmount
+    ) {
       setPixData(quote.pixPayment);
     } else {
       generatePix();
@@ -72,9 +96,12 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
     setMissingConfig(false);
 
     try {
-      const res = await createPixPaymentApi(quoteId);
+      const res = await createPixPaymentApi(quoteId, { fromMaker: isMakerView });
       if (res.success && res.pix) {
         setPixData(res.pix);
+        if (res.quote && onPixGenerated) {
+          onPixGenerated(res.quote);
+        }
       } else {
         setErrorMessage(res.error || 'Não foi possível gerar o QR Code Pix.');
         if (res.missingConfig) {
@@ -128,6 +155,17 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
       setTimeout(() => setCopied(false), 2500);
     } catch (err) {
       console.error('Falha ao copiar:', err);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!quoteId) return;
+    try {
+      await navigator.clipboard.writeText(getPublicPixLink(quoteId));
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch (err) {
+      console.error('Falha ao copiar link:', err);
     }
   };
 
@@ -297,19 +335,92 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
                 </div>
               </div>
 
+              {/* Bloco Exclusivo do Maker: Enviar Cobrança Pix pelo WhatsApp */}
+              {isMakerView && quoteId && (
+                <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-900 font-mono">
+                      Enviar Cobrança para o Cliente (WhatsApp)
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-700 truncate max-w-[140px]">
+                      {quote.customerPhone ? quote.customerPhone : 'Escolher contato'}
+                    </span>
+                  </div>
+
+                  <a
+                    href={buildWhatsAppUrl(
+                      quote.customerPhone,
+                      formatWhatsAppPixChargeMessage({
+                        quoteId,
+                        quoteNumber: quote.quoteNumber,
+                        customerName: quote.customerName,
+                        modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name,
+                        finalPrice: finalVal,
+                        qrCode: pixData.qrCode,
+                      })
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2.5 px-3 rounded-lg text-xs font-bold bg-[#1E8E3E] hover:bg-[#177332] text-white transition-colors flex items-center justify-center gap-2 shadow-xs"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>Enviar Cobrança Pix no WhatsApp</span>
+                  </a>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={buildWhatsAppUrl(quote.customerPhone, pixData.qrCode || '')}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 transition-colors flex items-center justify-center gap-1.5 text-center"
+                      title="Enviar apenas o código Copia e Cola para facilitar a cópia no celular"
+                    >
+                      <MessageSquare className="w-3 h-3 shrink-0" />
+                      <span>Enviar Só Código Pix</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className={`py-1.5 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                        copiedLink
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {copiedLink ? <Check className="w-3 h-3 shrink-0" /> : <Link2 className="w-3 h-3 shrink-0" />}
+                      <span>{copiedLink ? 'Link Copiado!' : 'Copiar Link'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Status do Polling em Tempo Real */}
-              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                <span className="flex items-center gap-1.5 text-amber-700 font-medium">
-                  <Clock className="w-3.5 h-3.5 animate-pulse" />
-                  <span>Aguardando pagamento...</span>
-                </span>
+              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100 gap-2">
+                <div className="flex flex-col">
+                  <span className="flex items-center gap-1.5 text-amber-700 font-medium">
+                    <Clock className="w-3.5 h-3.5 animate-pulse" />
+                    <span>Aguardando pagamento...</span>
+                  </span>
+                  {pixData.expiresAt && (
+                    <span className="text-[10px] text-slate-400 pl-5">
+                      Válido até{' '}
+                      {new Date(pixData.expiresAt).toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  )}
+                </div>
 
                 {pixData.ticketUrl && (
                   <a
                     href={pixData.ticketUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-blue-600 hover:underline inline-flex items-center gap-1"
+                    className="text-blue-600 hover:underline inline-flex items-center gap-1 shrink-0"
                   >
                     <span>Comprovante MP</span>
                     <ExternalLink className="w-3 h-3" />

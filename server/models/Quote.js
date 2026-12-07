@@ -40,6 +40,7 @@ const quoteSchema = new mongoose.Schema(
     // Integração Pix Mercado Pago
     pixPayment: {
       paymentId: { type: String, default: null },
+      amount: { type: Number, default: null },
       qrCode: { type: String, default: null },
       qrCodeBase64: { type: String, default: null },
       ticketUrl: { type: String, default: null },

@@ -193,12 +193,31 @@ export interface QuoteCalculationResult {
 
 export interface PixPaymentData {
   paymentId?: string;
+  amount?: number;
   qrCode?: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
   status?: string;
   expiresAt?: string;
   createdAt?: string;
+}
+
+export interface PublicPaymentQuote {
+  id: string;
+  quoteNumber: string;
+  customerName: string;
+  date: string;
+  status: SavedQuote['status'];
+  paymentStatus?: 'pending' | 'paid';
+  paidAt?: string;
+  quantity?: number;
+  isRevised?: boolean;
+  revisionNotes?: string;
+  finalAmount: number;
+  modelTitle: string;
+  coverUrl?: string | null;
+  items?: { name: string; quantity?: number }[];
+  pixPayment?: PixPaymentData | null;
 }
 
 export interface SavedQuote {

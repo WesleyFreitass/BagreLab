@@ -573,3 +573,77 @@ export function formatHours(hoursDecimal: number): string {
   if (m === 0) return `${h}h`;
   return `${h}h ${m}m`;
 }
+
+/**
+ * Normaliza telefone brasileiro para link do WhatsApp (garante DDI 55 quando DDD+número)
+ */
+export function normalizeWhatsAppPhone(phone?: string): string {
+  if (!phone) return '';
+  let clean = phone.replace(/\D/g, '');
+  if (clean.length === 10 || clean.length === 11) {
+    clean = `55${clean}`;
+  }
+  return clean;
+}
+
+/**
+ * Monta URL oficial do WhatsApp com ou sem telefone preenchido
+ */
+export function buildWhatsAppUrl(phone: string | undefined, text: string): string {
+  const clean = normalizeWhatsAppPhone(phone);
+  if (clean.length >= 10) {
+    return `https://api.whatsapp.com/send?phone=${clean}&text=${encodeURIComponent(text)}`;
+  }
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Gera link público direto de pagamento Pix sem necessidade de login
+ */
+export function getPublicPixLink(quoteId: string): string {
+  const origin = typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'https://bagrelab.pampo.tech';
+  return `${origin}/?pagar=${quoteId}`;
+}
+
+/**
+ * Gera mensagem profissional de cobrança Pix para envio no WhatsApp ao cliente
+ */
+export function formatWhatsAppPixChargeMessage(params: {
+  quoteId: string;
+  quoteNumber: string;
+  customerName: string;
+  modelTitle?: string;
+  finalPrice: number;
+  qrCode?: string;
+}): string {
+  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice, qrCode } = params;
+  const link = getPublicPixLink(quoteId);
+  const firstName = (customerName || 'Cliente').trim().split(/\s+/)[0] || 'Cliente';
+
+  const parts = [
+    `Olá *${firstName}*! Aqui é da *BagreLab* 🐟`,
+    ``,
+    `Seu pedido *#${quoteNumber}* (${modelTitle || 'Impressão 3D'}) está aprovado e pronto para pagamento:`,
+    `💰 *Valor Total (Pix):* ${formatCurrency(finalPrice)}`,
+    ``,
+    `🔗 *Acesse o link abaixo para ver o QR Code ou copiar em 1 clique:*`,
+    link,
+  ];
+
+  if (qrCode) {
+    parts.push(
+      ``,
+      `⚡ *Ou copie o código Pix Copia e Cola abaixo:*`,
+      qrCode
+    );
+  }
+
+  parts.push(
+    ``,
+    `Assim que o Pix for pago, a confirmação cai na hora e sua peça entra na fila de impressão! 🚀`
+  );
+
+  return parts.join('\n');
+}

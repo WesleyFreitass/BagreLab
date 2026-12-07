@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { SavedQuote, Material, Printer, WorkshopSettings } from '../lib/types';
-import { formatCurrency, formatWhatsAppRevisedQuoteMessage } from '../lib/calculator';
+import {
+  formatCurrency,
+  formatWhatsAppRevisedQuoteMessage,
+  formatWhatsAppPixChargeMessage,
+  buildWhatsAppUrl,
+} from '../lib/calculator';
+import { createPixPaymentApi } from '../lib/api';
 import { PIPELINE_STAGES, PipelineStageKey, getQuoteStage } from '../lib/pipeline';
 import { ProposalModal } from './ProposalModal';
 import { QuoteRevisionModal } from './QuoteRevisionModal';
@@ -39,6 +45,7 @@ interface ClientRequestsTabProps {
   onUpdateStatus: (id: string, status: SavedQuote['status']) => Promise<void>;
   onDeleteQuote: (id: string) => Promise<void>;
   onSaveQuote: (quote: Partial<SavedQuote>) => Promise<SavedQuote>;
+  onQuoteUpdated?: (updatedQuote: SavedQuote) => void;
   onOpenInCalculator?: (quote: SavedQuote) => void;
 }
 
@@ -49,6 +56,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
   settings,
   onDeleteQuote,
   onSaveQuote,
+  onQuoteUpdated,
   onOpenInCalculator,
 }) => {
   const [stageFilter, setStageFilter] = useState<'all' | PipelineStageKey>('all');
@@ -56,6 +64,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
   const [selectedQuote, setSelectedQuote] = useState<SavedQuote | null>(null);
   const [revisingQuote, setRevisingQuote] = useState<SavedQuote | null>(null);
   const [pixModalQuote, setPixModalQuote] = useState<SavedQuote | null>(null);
+  const [sendingPixQuoteId, setSendingPixQuoteId] = useState<string | null>(null);
 
   // Filter requests (quotes with clientDecision or makerWorldData or pending status)
   const clientQuotes = quotes.filter(
@@ -193,22 +202,65 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
     window.open(`https://api.whatsapp.com/send?phone=${clean}&text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  const handleSendPaymentWhatsApp = (q: SavedQuote) => {
-    if (!q.customerPhone) return;
-    let clean = q.customerPhone.replace(/\D/g, '');
-    if (clean.length === 10 || clean.length === 11) clean = `55${clean}`;
+  const handleSendPixWhatsApp = async (q: SavedQuote) => {
+    const qId = q.id || q._id;
+    if (!qId) return;
 
     const finalVal = q.calculation?.finalPriceWithShipping || q.calculation?.salePriceCash || 0;
-    const pixPart = q.pixPayment?.qrCode
-      ? `\n\n⚡ *Chave Pix (Copia e Cola):*\n\`\`\`\n${q.pixPayment.qrCode}\n\`\`\`\n`
-      : '';
-    const text = `Olá ${q.customerName}! Seu orçamento #${q.quoteNumber} para o modelo "${
-      q.makerWorldData?.modelTitle || 'Impressão 3D'
-    }" está pronto e aprovado no valor de ${formatCurrency(
-      finalVal
-    )}.${pixPart}\n\nAssim que o pagamento Pix for confirmado, sua peça entra imediatamente na fila de impressão da bancada! 🚀`;
+    const expiresMs = q.pixPayment?.expiresAt ? new Date(q.pixPayment.expiresAt).getTime() : 0;
+    const hasValidPix =
+      Boolean(q.pixPayment?.qrCode) &&
+      q.pixPayment?.status !== 'approved' &&
+      expiresMs > Date.now() + 15 * 60 * 1000 &&
+      (!q.pixPayment?.amount || Math.abs(Number(q.pixPayment.amount) - finalVal) < 0.01);
 
-    window.open(`https://api.whatsapp.com/send?phone=${clean}&text=${encodeURIComponent(text)}`, '_blank');
+    if (hasValidPix && q.pixPayment?.qrCode) {
+      const msg = formatWhatsAppPixChargeMessage({
+        quoteId: qId,
+        quoteNumber: q.quoteNumber,
+        customerName: q.customerName,
+        modelTitle: q.makerWorldData?.modelTitle || q.items?.[0]?.name,
+        finalPrice: finalVal,
+        qrCode: q.pixPayment.qrCode,
+      });
+      window.open(buildWhatsAppUrl(q.customerPhone, msg), '_blank');
+      return;
+    }
+
+    setSendingPixQuoteId(qId);
+    try {
+      const res = await createPixPaymentApi(qId, { fromMaker: true });
+      if (!res.success || !res.pix?.qrCode) {
+        alert(res.error || 'Não foi possível gerar o Pix para envio no WhatsApp.');
+        setPixModalQuote(q);
+        return;
+      }
+
+      const updatedQuote = res.quote ? { ...q, ...res.quote, id: qId } : { ...q, pixPayment: res.pix };
+      if (onQuoteUpdated) {
+        onQuoteUpdated(updatedQuote);
+      }
+
+      const msg = formatWhatsAppPixChargeMessage({
+        quoteId: qId,
+        quoteNumber: updatedQuote.quoteNumber,
+        customerName: updatedQuote.customerName,
+        modelTitle: updatedQuote.makerWorldData?.modelTitle || updatedQuote.items?.[0]?.name,
+        finalPrice: finalVal,
+        qrCode: res.pix.qrCode,
+      });
+
+      const opened = window.open(buildWhatsAppUrl(updatedQuote.customerPhone, msg), '_blank');
+      if (!opened) {
+        // Caso o navegador bloqueie o popup após await, abre modal com botão <a> direto (imune a bloqueador)
+        setPixModalQuote(updatedQuote);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Erro ao gerar cobrança Pix.');
+      setPixModalQuote(q);
+    } finally {
+      setSendingPixQuoteId(null);
+    }
   };
 
   const handleSendCompletedWhatsApp = (q: SavedQuote) => {
@@ -738,6 +790,18 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                     {stage === 'awaiting_payment' && (
                       <>
                         <button
+                          type="button"
+                          onClick={() => handleSendPixWhatsApp(quote)}
+                          disabled={sendingPixQuoteId === qId}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1E8E3E] hover:bg-[#177332] text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                          title="Gerar Pix (se necessário) e enviar cobrança completa no WhatsApp"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{sendingPixQuoteId === qId ? 'Gerando Pix...' : 'Enviar Pix no WhatsApp'}</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => setPixModalQuote(quote)}
                           className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                           title="Gerar QR Code Pix e Código Copia e Cola"
@@ -747,6 +811,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => handleConfirmPayment(quote)}
                           className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                           title="Confirmar recebimento do Pix e liberar para fila de impressão"
@@ -755,27 +820,20 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                           <span>Confirmar Pagamento (Pix Recebido)</span>
                         </button>
 
-                        {isRevised ? (
+                        {isRevised && (
                           <button
+                            type="button"
                             onClick={() => handleSendRevisedWhatsApp(quote)}
                             className="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition-colors cursor-pointer flex items-center gap-1.5"
-                            title="Enviar orçamento revisado no WhatsApp"
+                            title="Enviar detalhamento da revisão no WhatsApp"
                           >
                             <Share2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Enviar Proposta WhatsApp</span>
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleSendPaymentWhatsApp(quote)}
-                            className="px-3 py-2 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors cursor-pointer flex items-center gap-1.5"
-                            title="Cobrar cliente com valor aprovado no WhatsApp"
-                          >
-                            <Send className="w-3.5 h-3.5 text-amber-700" />
-                            <span>Cobrar no WhatsApp</span>
+                            <span>Enviar Proposta Revisada</span>
                           </button>
                         )}
 
                         <button
+                          type="button"
                           onClick={() => setRevisingQuote(quote)}
                           className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer flex items-center gap-1.5"
                         >
@@ -784,6 +842,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => handleReturnToAnalysis(quote)}
                           className="px-2.5 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
                           title="Voltar para análise técnica"
@@ -926,8 +985,21 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
           isOpen={Boolean(pixModalQuote)}
           onClose={() => setPixModalQuote(null)}
           quote={pixModalQuote}
-          onPaymentSuccess={async () => {
-            // Recarrega ou fecha
+          isMakerView={true}
+          onPixGenerated={(updated) => {
+            if (onQuoteUpdated) onQuoteUpdated(updated);
+            setPixModalQuote(updated);
+          }}
+          onPaymentSuccess={(paidId) => {
+            if (onQuoteUpdated) {
+              onQuoteUpdated({
+                ...pixModalQuote,
+                id: paidId,
+                paymentStatus: 'paid',
+                status: 'queued',
+                paidAt: new Date().toISOString(),
+              });
+            }
             setPixModalQuote(null);
           }}
         />

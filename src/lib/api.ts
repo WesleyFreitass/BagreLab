@@ -7,6 +7,7 @@ import {
   MakerWorldModelData,
   AuthUser,
   PixPaymentData,
+  PublicPaymentQuote,
 } from './types';
 import {
   initialCustomers,
@@ -447,8 +448,12 @@ export async function updateQuoteStatusApi(id: string, status: SavedQuote['statu
 }
 
 // --- PAGAMENTOS PIX MERCADO PAGO ---
-export async function createPixPaymentApi(quoteId: string): Promise<{
+export async function createPixPaymentApi(
+  quoteId: string,
+  options?: { fromMaker?: boolean; expiresInHours?: number }
+): Promise<{
   success: boolean;
+  reused?: boolean;
   pix?: PixPaymentData;
   quote?: SavedQuote;
   error?: string;
@@ -458,15 +463,39 @@ export async function createPixPaymentApi(quoteId: string): Promise<{
     const res = await fetch('/api/payments/pix', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ quoteId }),
+      body: JSON.stringify({
+        quoteId,
+        fromMaker: Boolean(options?.fromMaker),
+        expiresInHours: options?.expiresInHours,
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
       return { success: false, error: data.error || 'Erro ao gerar Pix', missingConfig: data.missingConfig };
     }
+    if (data.quote) {
+      data.quote = { ...data.quote, id: data.quote._id || data.quote.id };
+    }
     return data;
   } catch (err: any) {
     return { success: false, error: err.message || 'Falha na conexão com o servidor' };
+  }
+}
+
+export async function fetchPublicQuoteForPaymentApi(quoteId: string): Promise<{
+  success: boolean;
+  quote?: PublicPaymentQuote;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(`/api/payments/public/${quoteId}`);
+    const data = await res.json();
+    if (!res.ok) {
+      return { success: false, error: data.error || 'Não foi possível localizar o orçamento.' };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Falha de comunicação com o servidor.' };
   }
 }
 

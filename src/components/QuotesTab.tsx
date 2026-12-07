@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { SavedQuote, Material, Printer } from '../lib/types';
 import { formatCurrency } from '../lib/calculator';
 import { ProposalModal } from './ProposalModal';
-import { FileText, Copy, Check, Trash2, Eye, Search, Download, Lock } from 'lucide-react';
+import { PixPaymentModal } from './PixPaymentModal';
+import { FileText, Copy, Check, Trash2, Eye, Search, Download, Lock, Zap } from 'lucide-react';
 
 interface QuotesTabProps {
   quotes: SavedQuote[];
   materials: Material[];
   printers: Printer[];
   onDeleteQuote: (id: string) => Promise<void>;
+  onQuoteUpdated?: (updatedQuote: SavedQuote) => void;
 }
 
 export const QuotesTab: React.FC<QuotesTabProps> = ({
@@ -16,9 +18,11 @@ export const QuotesTab: React.FC<QuotesTabProps> = ({
   materials,
   printers,
   onDeleteQuote,
+  onQuoteUpdated,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedQuote, setSelectedQuote] = useState<SavedQuote | null>(null);
+  const [pixModalQuote, setPixModalQuote] = useState<SavedQuote | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const filteredQuotes = quotes.filter(
@@ -172,6 +176,16 @@ Prazo de produção: 1 a 2 dias úteis.`;
                           >
                             {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                           </button>
+                          {q.paymentStatus !== 'paid' && q.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => setPixModalQuote(q)}
+                              className="p-1.5 rounded-md text-amber-600 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
+                              title="Cobrar Pix / Enviar no WhatsApp"
+                            >
+                              <Zap className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {q.status === 'in_production' || q.status === 'completed' ? (
                             <span
                               className="p-1.5 rounded-md text-slate-300 cursor-not-allowed inline-flex items-center justify-center"
@@ -218,6 +232,32 @@ Prazo de produção: 1 a 2 dias úteis.`;
           printers={printers}
           calculation={selectedQuote.calculation}
           notes={selectedQuote.notes}
+        />
+      )}
+
+      {/* Pix Payment Modal (Maker WhatsApp Billing) */}
+      {pixModalQuote && (
+        <PixPaymentModal
+          isOpen={Boolean(pixModalQuote)}
+          onClose={() => setPixModalQuote(null)}
+          quote={pixModalQuote}
+          isMakerView={true}
+          onPixGenerated={(updated) => {
+            if (onQuoteUpdated) onQuoteUpdated(updated);
+            setPixModalQuote(updated);
+          }}
+          onPaymentSuccess={(paidId) => {
+            if (onQuoteUpdated) {
+              onQuoteUpdated({
+                ...pixModalQuote,
+                id: paidId,
+                paymentStatus: 'paid',
+                status: 'queued',
+                paidAt: new Date().toISOString(),
+              });
+            }
+            setPixModalQuote(null);
+          }}
         />
       )}
 

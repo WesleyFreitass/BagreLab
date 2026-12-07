@@ -44,8 +44,14 @@ import { SettingsTab } from './components/SettingsTab';
 import { QuotesTab } from './components/QuotesTab';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { LocalRoleSwitcher } from './components/LocalRoleSwitcher';
+import { PublicPixPage } from './components/PublicPixPage';
 
 export function App() {
+  const [publicPayQuoteId, setPublicPayQuoteId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('pagar');
+  });
   const [currentUser, setCurrentUser] = useState<AuthUser>(getStoredAuthUser);
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     const user = getStoredAuthUser();
@@ -219,6 +225,15 @@ export function App() {
     );
   };
 
+  // Sync updated quote returned by Pix generation/polling without extra API PUT
+  const handleSyncQuote = (updated: SavedQuote) => {
+    const targetId = updated.id || updated._id;
+    if (!targetId) return;
+    setQuotes((prev) =>
+      prev.map((q) => (q.id === targetId || q._id === targetId ? { ...q, ...updated, id: targetId } : q))
+    );
+  };
+
   // Handler for Client Submitting Quote Request from MakerWorld
   const handleSubmitClientQuote = async (
     quoteData: Partial<SavedQuote>,
@@ -299,6 +314,21 @@ export function App() {
     (q) => q.status === 'pending_review' || (q.clientDecision && q.status !== 'completed' && q.status !== 'cancelled')
   ).length;
 
+  // Checkout público direto via link de WhatsApp (?pagar=<quoteId>)
+  if (publicPayQuoteId) {
+    return (
+      <PublicPixPage
+        quoteId={publicPayQuoteId}
+        onExit={() => {
+          setPublicPayQuoteId(null);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/');
+          }
+        }}
+      />
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -354,6 +384,7 @@ export function App() {
             onUpdateStatus={handleUpdateQuoteStatus}
             onDeleteQuote={handleDeleteQuote}
             onSaveQuote={handleSaveQuote}
+            onQuoteUpdated={handleSyncQuote}
             onOpenInCalculator={(quote) => {
               setImportedQuoteData({
                 items: quote.items,
@@ -453,6 +484,7 @@ export function App() {
             materials={materials}
             printers={printers}
             onDeleteQuote={handleDeleteQuote}
+            onQuoteUpdated={handleSyncQuote}
           />
         )}
       </main>
