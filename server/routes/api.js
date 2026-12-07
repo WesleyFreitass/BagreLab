@@ -527,7 +527,7 @@ router.get('/payments/public/:quoteId', async (req, res) => {
 // 1. Criar Cobrança Pix para um Orçamento
 router.post('/payments/pix', async (req, res) => {
   try {
-    const { quoteId, fromMaker = false, expiresInHours = 24 } = req.body;
+    const { quoteId, fromMaker = false, expiresInHours = 24, forceNew = false } = req.body;
     if (!quoteId) {
       return res.status(400).json({ error: 'quoteId é obrigatório' });
     }
@@ -575,6 +575,7 @@ router.post('/payments/pix', async (req, res) => {
       !quote.pixPayment?.amount || Math.abs(Number(quote.pixPayment.amount) - amount) < 0.01;
 
     if (
+      !forceNew &&
       quote.pixPayment?.qrCode &&
       quote.pixPayment?.status === 'pending' &&
       hasEnoughValidity &&

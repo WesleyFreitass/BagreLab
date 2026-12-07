@@ -7,6 +7,7 @@ import {
   ConsumableItem,
   QuoteItem,
   QuoteCalculationResult,
+  PixPaymentData,
 } from './types';
 
 export * from './types';
@@ -662,6 +663,68 @@ export function formatWhatsAppPixChargeMessage(params: {
   parts.push(
     ``,
     `Assim que o Pix for pago, a confirmação cai na hora e sua peça entra na fila de impressão! 🚀`
+  );
+
+  return parts.join('\n');
+}
+
+/**
+ * Verifica se o pagamento Pix já gerado para o pedido expirou ou foi cancelado
+ */
+export function isQuotePixExpired(
+  quote: { pixPayment?: PixPaymentData | null; paymentStatus?: string } | null | undefined
+): boolean {
+  if (!quote || quote.paymentStatus === 'paid') return false;
+  const pix = quote.pixPayment;
+  if (!pix || (!pix.paymentId && !pix.qrCode)) return false;
+  if (pix.status === 'cancelled' || pix.status === 'expired') return true;
+  if (pix.expiresAt) {
+    const expTime = new Date(pix.expiresAt).getTime();
+    if (!Number.isNaN(expTime) && expTime <= Date.now()) return true;
+  }
+  return false;
+}
+
+/**
+ * Gera mensagem de reenvio no WhatsApp avisando que o Pix anterior expirou e enviando o novo
+ */
+export function formatWhatsAppExpiredPixMessage(params: {
+  quoteId: string;
+  quoteNumber: string;
+  customerName: string;
+  modelTitle?: string;
+  finalPrice: number;
+  qrCode?: string;
+}): string {
+  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice, qrCode } = params;
+  const link = getPublicPixLink(quoteId);
+  const firstName = (customerName || 'Cliente').trim().split(/\s+/)[0] || 'Cliente';
+
+  const parts = [
+    `Olá *${firstName}*!`,
+    ``,
+    `Passando para avisar que o código Pix anterior do seu pedido *#${quoteNumber}* (${modelTitle || 'Impressão 3D'}) acabou expirando pelo prazo de validade ⏳`,
+    ``,
+    `Já gerei um *novo Pix atualizado* para você finalizar com tranquilidade:`,
+    `💰 *Valor Total (Pix):* ${formatCurrency(finalPrice)}`,
+    `⏰ *Validade:* 24 horas`,
+    ``,
+    `🔗 *Acesse o link abaixo para ver o QR Code ou copiar em 1 clique:*`,
+    link,
+  ];
+
+  if (qrCode) {
+    parts.push(
+      ``,
+      `⚡ *Ou copie o novo código Pix Copia e Cola abaixo:*`,
+      qrCode
+    );
+  }
+
+  parts.push(
+    ``,
+    `Assim que o pagamento for confirmado, sua peça já entra automaticamente na fila de impressão! 🚀`,
+    `_(Se preferir cancelar ou alterar algo no pedido, é só me avisar por aqui.)_`
   );
 
   return parts.join('\n');

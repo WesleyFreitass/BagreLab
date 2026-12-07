@@ -450,7 +450,7 @@ export async function updateQuoteStatusApi(id: string, status: SavedQuote['statu
 // --- PAGAMENTOS PIX MERCADO PAGO ---
 export async function createPixPaymentApi(
   quoteId: string,
-  options?: { fromMaker?: boolean; expiresInHours?: number }
+  options?: { fromMaker?: boolean; expiresInHours?: number; forceNew?: boolean }
 ): Promise<{
   success: boolean;
   reused?: boolean;
@@ -467,6 +467,7 @@ export async function createPixPaymentApi(
         quoteId,
         fromMaker: Boolean(options?.fromMaker),
         expiresInHours: options?.expiresInHours,
+        forceNew: Boolean(options?.forceNew),
       }),
     });
     const data = await res.json();

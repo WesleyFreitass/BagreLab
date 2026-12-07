@@ -4,6 +4,8 @@ import {
   formatCurrency,
   buildWhatsAppUrl,
   formatWhatsAppPixChargeMessage,
+  formatWhatsAppExpiredPixMessage,
+  isQuotePixExpired,
   getPublicPixLink,
 } from '../lib/calculator';
 import { createPixPaymentApi, checkPixPaymentStatusApi } from '../lib/api';
@@ -21,6 +23,7 @@ import {
   Zap,
   Send,
   Link2,
+  RefreshCw,
 } from 'lucide-react';
 
 interface PixPaymentModalProps {
@@ -28,6 +31,7 @@ interface PixPaymentModalProps {
   onClose: () => void;
   quote: SavedQuote | null;
   isMakerView?: boolean;
+  initialRenewalMode?: boolean;
   onPixGenerated?: (updatedQuote: SavedQuote) => void;
   onPaymentSuccess?: (quoteId: string) => void;
 }
@@ -37,6 +41,7 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
   onClose,
   quote,
   isMakerView = false,
+  initialRenewalMode = false,
   onPixGenerated,
   onPaymentSuccess,
 }) => {
@@ -46,6 +51,7 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
   const [missingConfig, setMissingConfig] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isRenewalMode, setIsRenewalMode] = useState(false);
   const [isApproved, setIsApproved] = useState(false);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -62,6 +68,7 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
       setMissingConfig(false);
       setCopied(false);
       setCopiedLink(false);
+      setIsRenewalMode(false);
       if (pollingRef.current) clearInterval(pollingRef.current);
       return;
     }
@@ -70,6 +77,9 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
       setIsApproved(true);
       return;
     }
+
+    const wasExpired = isQuotePixExpired(quote);
+    setIsRenewalMode(Boolean(initialRenewalMode || wasExpired));
 
     const expiresMs = quote.pixPayment?.expiresAt ? new Date(quote.pixPayment.expiresAt).getTime() : 0;
     const hasEnoughValidity = expiresMs > Date.now() + 15 * 60 * 1000;
@@ -81,24 +91,28 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
       quote.pixPayment?.qrCodeBase64 &&
       quote.pixPayment.status !== 'approved' &&
       hasEnoughValidity &&
-      hasSameAmount
+      hasSameAmount &&
+      !wasExpired
     ) {
       setPixData(quote.pixPayment);
     } else {
-      generatePix();
+      generatePix(wasExpired);
     }
   }, [isOpen, quoteId]);
 
-  const generatePix = async () => {
+  const generatePix = async (forceNew = false) => {
     if (!quoteId) return;
     setIsLoading(true);
     setErrorMessage(null);
     setMissingConfig(false);
 
     try {
-      const res = await createPixPaymentApi(quoteId, { fromMaker: isMakerView });
+      const res = await createPixPaymentApi(quoteId, { fromMaker: isMakerView, forceNew });
       if (res.success && res.pix) {
         setPixData(res.pix);
+        if (forceNew) {
+          setIsRenewalMode(true);
+        }
         if (res.quote && onPixGenerated) {
           onPixGenerated(res.quote);
         }
@@ -265,7 +279,7 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={generatePix}
+                  onClick={() => generatePix(false)}
                   className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   Tentar Novamente
@@ -347,49 +361,102 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
                     </span>
                   </div>
 
+                  {/* Seletor de Modelo de Mensagem: Padrão vs Pix Expirado */}
+                  <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-lg border border-emerald-200 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setIsRenewalMode(false)}
+                      className={`py-1 px-2 rounded-md font-semibold transition-colors cursor-pointer ${
+                        !isRenewalMode
+                          ? 'bg-emerald-700 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Cobrança Padrão
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsRenewalMode(true)}
+                      className={`py-1 px-2 rounded-md font-semibold transition-colors cursor-pointer ${
+                        isRenewalMode
+                          ? 'bg-orange-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Pix Expirado (Reenvio)
+                    </button>
+                  </div>
+
                   <a
                     href={buildWhatsAppUrl(
                       quote.customerPhone,
-                      formatWhatsAppPixChargeMessage({
-                        quoteId,
-                        quoteNumber: quote.quoteNumber,
-                        customerName: quote.customerName,
-                        modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name,
-                        finalPrice: finalVal,
-                        qrCode: pixData.qrCode,
-                      })
+                      isRenewalMode
+                        ? formatWhatsAppExpiredPixMessage({
+                            quoteId,
+                            quoteNumber: quote.quoteNumber,
+                            customerName: quote.customerName,
+                            modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name,
+                            finalPrice: finalVal,
+                            qrCode: pixData.qrCode,
+                          })
+                        : formatWhatsAppPixChargeMessage({
+                            quoteId,
+                            quoteNumber: quote.quoteNumber,
+                            customerName: quote.customerName,
+                            modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name,
+                            finalPrice: finalVal,
+                            qrCode: pixData.qrCode,
+                          })
                     )}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full py-2.5 px-3 rounded-lg text-xs font-bold bg-[#1E8E3E] hover:bg-[#177332] text-white transition-colors flex items-center justify-center gap-2 shadow-xs"
+                    className={`w-full py-2.5 px-3 rounded-lg text-xs font-bold text-white transition-colors flex items-center justify-center gap-2 shadow-xs ${
+                      isRenewalMode
+                        ? 'bg-orange-600 hover:bg-orange-700'
+                        : 'bg-[#1E8E3E] hover:bg-[#177332]'
+                    }`}
                   >
                     <Send className="w-3.5 h-3.5 shrink-0" />
-                    <span>Enviar Cobrança Pix no WhatsApp</span>
+                    <span>
+                      {isRenewalMode
+                        ? 'Reenviar Novo Pix no WhatsApp (Expirado)'
+                        : 'Enviar Cobrança Pix no WhatsApp'}
+                    </span>
                   </a>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-1.5">
                     <a
                       href={buildWhatsAppUrl(quote.customerPhone, pixData.qrCode || '')}
                       target="_blank"
                       rel="noreferrer"
-                      className="py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 transition-colors flex items-center justify-center gap-1.5 text-center"
+                      className="py-1.5 px-2 rounded-lg text-[10px] font-semibold bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 transition-colors flex items-center justify-center gap-1 text-center"
                       title="Enviar apenas o código Copia e Cola para facilitar a cópia no celular"
                     >
                       <MessageSquare className="w-3 h-3 shrink-0" />
-                      <span>Enviar Só Código Pix</span>
+                      <span>Só Código</span>
                     </a>
 
                     <button
                       type="button"
                       onClick={handleCopyLink}
-                      className={`py-1.5 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer flex items-center justify-center gap-1 ${
                         copiedLink
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
                       }`}
                     >
                       {copiedLink ? <Check className="w-3 h-3 shrink-0" /> : <Link2 className="w-3 h-3 shrink-0" />}
-                      <span>{copiedLink ? 'Link Copiado!' : 'Copiar Link'}</span>
+                      <span>{copiedLink ? 'Copiado!' : 'Copiar Link'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => generatePix(true)}
+                      className="py-1.5 px-2 rounded-lg text-[10px] font-semibold bg-white hover:bg-orange-50 text-orange-800 border border-orange-300 transition-colors cursor-pointer flex items-center justify-center gap-1"
+                      title="Gerar um novo código Pix de 24h no Mercado Pago"
+                    >
+                      <RefreshCw className="w-3 h-3 shrink-0" />
+                      <span>Reemitir Pix</span>
                     </button>
                   </div>
                 </div>

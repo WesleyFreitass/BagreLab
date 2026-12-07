@@ -4,6 +4,8 @@ import {
   formatCurrency,
   formatWhatsAppRevisedQuoteMessage,
   formatWhatsAppPixChargeMessage,
+  formatWhatsAppExpiredPixMessage,
+  isQuotePixExpired,
   buildWhatsAppUrl,
 } from '../lib/calculator';
 import { createPixPaymentApi } from '../lib/api';
@@ -35,6 +37,7 @@ import {
   Check,
   Send,
   Zap,
+  RefreshCw,
 } from 'lucide-react';
 
 interface ClientRequestsTabProps {
@@ -64,6 +67,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
   const [selectedQuote, setSelectedQuote] = useState<SavedQuote | null>(null);
   const [revisingQuote, setRevisingQuote] = useState<SavedQuote | null>(null);
   const [pixModalQuote, setPixModalQuote] = useState<SavedQuote | null>(null);
+  const [pixModalRenewalMode, setPixModalRenewalMode] = useState(false);
   const [sendingPixQuoteId, setSendingPixQuoteId] = useState<string | null>(null);
 
   // Filter requests (quotes with clientDecision or makerWorldData or pending status)
@@ -207,8 +211,10 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
     if (!qId) return;
 
     const finalVal = q.calculation?.finalPriceWithShipping || q.calculation?.salePriceCash || 0;
+    const wasExpired = isQuotePixExpired(q);
     const expiresMs = q.pixPayment?.expiresAt ? new Date(q.pixPayment.expiresAt).getTime() : 0;
     const hasValidPix =
+      !wasExpired &&
       Boolean(q.pixPayment?.qrCode) &&
       q.pixPayment?.status !== 'approved' &&
       expiresMs > Date.now() + 15 * 60 * 1000 &&
@@ -229,9 +235,10 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
 
     setSendingPixQuoteId(qId);
     try {
-      const res = await createPixPaymentApi(qId, { fromMaker: true });
+      const res = await createPixPaymentApi(qId, { fromMaker: true, forceNew: wasExpired });
       if (!res.success || !res.pix?.qrCode) {
         alert(res.error || 'Não foi possível gerar o Pix para envio no WhatsApp.');
+        setPixModalRenewalMode(wasExpired);
         setPixModalQuote(q);
         return;
       }
@@ -241,22 +248,27 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
         onQuoteUpdated(updatedQuote);
       }
 
-      const msg = formatWhatsAppPixChargeMessage({
+      const messageParams = {
         quoteId: qId,
         quoteNumber: updatedQuote.quoteNumber,
         customerName: updatedQuote.customerName,
         modelTitle: updatedQuote.makerWorldData?.modelTitle || updatedQuote.items?.[0]?.name,
         finalPrice: finalVal,
         qrCode: res.pix.qrCode,
-      });
+      };
+      const msg = wasExpired
+        ? formatWhatsAppExpiredPixMessage(messageParams)
+        : formatWhatsAppPixChargeMessage(messageParams);
 
       const opened = window.open(buildWhatsAppUrl(updatedQuote.customerPhone, msg), '_blank');
       if (!opened) {
         // Caso o navegador bloqueie o popup após await, abre modal com botão <a> direto (imune a bloqueador)
+        setPixModalRenewalMode(wasExpired);
         setPixModalQuote(updatedQuote);
       }
     } catch (err: any) {
       alert(err.message || 'Erro ao gerar cobrança Pix.');
+      setPixModalRenewalMode(wasExpired);
       setPixModalQuote(q);
     } finally {
       setSendingPixQuoteId(null);
@@ -513,6 +525,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
             const mw = quote.makerWorldData;
             const isRevised = !!quote.isRevised;
             const isPaid = quote.paymentStatus === 'paid';
+            const pixExpired = !isPaid && isQuotePixExpired(quote);
             const quantity = quote.quantity || 1;
             const originalVal = quote.originalPrice ?? quote.calculation?.salePriceCash ?? 0;
             const currentVal = quote.calculation?.finalPriceWithShipping || quote.calculation?.salePriceCash || 0;
@@ -581,17 +594,25 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                   {/* Right: Value, Payment Status */}
                   <div className="text-left sm:text-right space-y-1.5 shrink-0">
                     {/* Status Financeiro */}
-                    <div className="flex sm:justify-end">
+                    <div className="flex sm:justify-end items-center gap-1.5 flex-wrap">
                       {isPaid ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                           <span>PAGO</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                          <Clock className="w-3.5 h-3.5 text-amber-600" />
-                          <span>A PAGAR</span>
-                        </span>
+                        <>
+                          {pixExpired && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              <Clock className="w-3.5 h-3.5 text-rose-600" />
+                              <span>PIX EXPIRADO</span>
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            <Clock className="w-3.5 h-3.5 text-amber-600" />
+                            <span>A PAGAR</span>
+                          </span>
+                        </>
                       )}
                     </div>
 
@@ -794,16 +815,33 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                           type="button"
                           onClick={() => handleSendPixWhatsApp(quote)}
                           disabled={sendingPixQuoteId === qId}
-                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1E8E3E] hover:bg-[#177332] text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
-                          title="Gerar Pix (se necessário) e enviar cobrança completa no WhatsApp"
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 ${
+                            pixExpired
+                              ? 'bg-orange-600 hover:bg-orange-700'
+                              : 'bg-[#1E8E3E] hover:bg-[#177332]'
+                          }`}
+                          title={
+                            pixExpired
+                              ? 'Gerar novo Pix (24h) e avisar cliente no WhatsApp que o anterior expirou'
+                              : 'Gerar Pix (se necessário) e enviar cobrança completa no WhatsApp'
+                          }
                         >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>{sendingPixQuoteId === qId ? 'Gerando Pix...' : 'Enviar Pix no WhatsApp'}</span>
+                          {pixExpired ? <RefreshCw className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                          <span>
+                            {sendingPixQuoteId === qId
+                              ? 'Gerando Novo Pix...'
+                              : pixExpired
+                              ? 'Reenviar Novo Pix (Expirado)'
+                              : 'Enviar Pix no WhatsApp'}
+                          </span>
                         </button>
 
                         <button
                           type="button"
-                          onClick={() => setPixModalQuote(quote)}
+                          onClick={() => {
+                            setPixModalRenewalMode(pixExpired);
+                            setPixModalQuote(quote);
+                          }}
                           className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                           title="Gerar QR Code Pix e Código Copia e Cola"
                         >
@@ -984,9 +1022,13 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
       {pixModalQuote && (
         <PixPaymentModal
           isOpen={Boolean(pixModalQuote)}
-          onClose={() => setPixModalQuote(null)}
+          onClose={() => {
+            setPixModalQuote(null);
+            setPixModalRenewalMode(false);
+          }}
           quote={pixModalQuote}
           isMakerView={true}
+          initialRenewalMode={pixModalRenewalMode}
           onPixGenerated={(updated) => {
             if (onQuoteUpdated) onQuoteUpdated(updated);
             setPixModalQuote(updated);
@@ -1002,6 +1044,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
               });
             }
             setPixModalQuote(null);
+            setPixModalRenewalMode(false);
           }}
         />
       )}
