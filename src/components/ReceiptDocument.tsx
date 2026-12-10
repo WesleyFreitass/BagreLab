@@ -101,9 +101,17 @@ export const ReceiptDocument: React.FC<ReceiptDocumentProps> = ({
       <div className="p-5 sm:p-7 space-y-5">
         {/* Declaração Formal + Valor em Destaque */}
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
-          <div className="sm:col-span-8 p-4 rounded border border-[#BDB2A2] bg-[#F6F3EC] space-y-1.5">
+          <div className="sm:col-span-8 p-4 rounded border border-[#BDB2A2] bg-[#F6F3EC] space-y-2">
             <div className="text-[11px] font-mono-tech font-bold uppercase tracking-wider text-[#5C5349]">
               Declaração de Recebimento
+            </div>
+            <div className="pb-1.5 border-b border-[#D5CBB8]">
+              <span className="text-[11px] font-mono-tech uppercase text-[#5C5349] block">
+                Pagador / Cliente:
+              </span>
+              <strong className="text-base font-bold text-[#221E1B]">
+                {customerName || 'Cliente'}
+              </strong>
             </div>
             <p className="text-sm leading-relaxed text-[#221E1B]">
               Recebemos de <strong>{customerName || 'Cliente'}</strong> a importância de{' '}

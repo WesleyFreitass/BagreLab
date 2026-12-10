@@ -1152,6 +1152,10 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
           quote={receiptModalQuote}
           materials={materials}
           isMakerView={true}
+          onSaveCustomerName={async (q, fullName) => {
+            const updated = await onSaveQuote({ ...q, customerName: fullName });
+            setReceiptModalQuote(updated);
+          }}
         />
       )}
 

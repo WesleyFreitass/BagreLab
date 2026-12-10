@@ -520,6 +520,7 @@ export function App() {
             materials={materials}
             printers={printers}
             onDeleteQuote={handleDeleteQuote}
+            onSaveQuote={handleSaveQuote}
             onQuoteUpdated={handleSyncQuote}
           />
         )}

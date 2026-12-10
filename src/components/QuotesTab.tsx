@@ -11,6 +11,7 @@ interface QuotesTabProps {
   materials: Material[];
   printers: Printer[];
   onDeleteQuote: (id: string) => Promise<void>;
+  onSaveQuote?: (quote: Partial<SavedQuote>) => Promise<SavedQuote>;
   onQuoteUpdated?: (updatedQuote: SavedQuote) => void;
 }
 
@@ -19,6 +20,7 @@ export const QuotesTab: React.FC<QuotesTabProps> = ({
   materials,
   printers,
   onDeleteQuote,
+  onSaveQuote,
   onQuoteUpdated,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -283,6 +285,14 @@ Prazo de produção: 1 a 2 dias úteis.`;
           quote={receiptModalQuote}
           materials={materials}
           isMakerView={true}
+          onSaveCustomerName={
+            onSaveQuote
+              ? async (q, fullName) => {
+                  const updated = await onSaveQuote({ ...q, customerName: fullName });
+                  setReceiptModalQuote(updated);
+                }
+              : undefined
+          }
         />
       )}
 
