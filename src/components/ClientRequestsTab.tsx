@@ -13,6 +13,7 @@ import { PIPELINE_STAGES, PipelineStageKey, getQuoteStage } from '../lib/pipelin
 import { ProposalModal } from './ProposalModal';
 import { QuoteRevisionModal } from './QuoteRevisionModal';
 import { PixPaymentModal } from './PixPaymentModal';
+import { ReceiptModal } from './ReceiptModal';
 import {
   Inbox,
   Clock,
@@ -38,6 +39,7 @@ import {
   Send,
   Zap,
   RefreshCw,
+  FileText,
 } from 'lucide-react';
 
 interface ClientRequestsTabProps {
@@ -62,12 +64,13 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
   onQuoteUpdated,
   onOpenInCalculator,
 }) => {
-  const [stageFilter, setStageFilter] = useState<'all' | PipelineStageKey>('all');
+  const [stageFilter, setStageFilter] = useState<'all' | 'unpaid' | PipelineStageKey>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedQuote, setSelectedQuote] = useState<SavedQuote | null>(null);
   const [revisingQuote, setRevisingQuote] = useState<SavedQuote | null>(null);
   const [pixModalQuote, setPixModalQuote] = useState<SavedQuote | null>(null);
   const [pixModalRenewalMode, setPixModalRenewalMode] = useState(false);
+  const [receiptModalQuote, setReceiptModalQuote] = useState<SavedQuote | null>(null);
   const [sendingPixQuoteId, setSendingPixQuoteId] = useState<string | null>(null);
 
   // Filter requests (quotes with clientDecision or makerWorldData or pending status)
@@ -116,6 +119,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
     if (!matchesSearch) return false;
 
     if (stageFilter === 'all') return true;
+    if (stageFilter === 'unpaid') return q.status !== 'cancelled' && q.paymentStatus !== 'paid';
     return getQuoteStage(q) === stageFilter;
   });
 
@@ -128,10 +132,20 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
     await onSaveQuote(updated);
   };
 
-  const handleConfirmPayment = async (quote: SavedQuote) => {
+  const handleSendToQueueUnpaid = async (quote: SavedQuote) => {
     const updated: SavedQuote = {
       ...quote,
       status: 'queued',
+      paymentStatus: quote.paymentStatus || 'pending',
+    };
+    await onSaveQuote(updated);
+  };
+
+  const handleConfirmPayment = async (quote: SavedQuote) => {
+    const keepProductionStage = ['queued', 'in_production', 'completed'].includes(quote.status);
+    const updated: SavedQuote = {
+      ...quote,
+      status: keepProductionStage ? quote.status : 'queued',
       paymentStatus: 'paid',
       paidAt: new Date().toISOString(),
     };
@@ -141,7 +155,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
   const handleUndoPayment = async (quote: SavedQuote) => {
     const updated: SavedQuote = {
       ...quote,
-      status: 'awaiting_payment',
+      status: quote.status === 'queued' || quote.status === 'in_production' || quote.status === 'completed' ? quote.status : 'awaiting_payment',
       paymentStatus: 'pending',
       paidAt: undefined,
     };
@@ -228,6 +242,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
         modelTitle: q.makerWorldData?.modelTitle || q.items?.[0]?.name,
         finalPrice: finalVal,
         qrCode: q.pixPayment.qrCode,
+        status: q.status,
       });
       window.open(buildWhatsAppUrl(q.customerPhone, msg), '_blank');
       return;
@@ -255,6 +270,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
         modelTitle: updatedQuote.makerWorldData?.modelTitle || updatedQuote.items?.[0]?.name,
         finalPrice: finalVal,
         qrCode: res.pix.qrCode,
+        status: updatedQuote.status,
       };
       const msg = wasExpired
         ? formatWhatsAppExpiredPixMessage(messageParams)
@@ -316,6 +332,91 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
     }
   };
 
+  const renderPixBillingActions = (
+    quote: SavedQuote,
+    qId: string,
+    pixExpired: boolean,
+    isPaid: boolean
+  ) => {
+    if (isPaid) {
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => setReceiptModalQuote(quote)}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 transition-colors cursor-pointer flex items-center gap-1.5"
+            title="Visualizar, imprimir em PDF ou enviar recibo no WhatsApp"
+          >
+            <FileText className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Ver / Enviar Recibo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleUndoPayment(quote)}
+            className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer flex items-center gap-1.5"
+            title="Desfazer baixa do pagamento"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+            <span>Desfazer Baixa</span>
+          </button>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => handleSendPixWhatsApp(quote)}
+          disabled={sendingPixQuoteId === qId}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 ${
+            pixExpired
+              ? 'bg-orange-600 hover:bg-orange-700'
+              : 'bg-[#1E8E3E] hover:bg-[#177332]'
+          }`}
+          title={
+            pixExpired
+              ? 'Gerar novo Pix (24h) e avisar cliente no WhatsApp que o anterior expirou'
+              : 'Gerar Pix (se necessário) e enviar cobrança completa no WhatsApp'
+          }
+        >
+          {pixExpired ? <RefreshCw className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+          <span>
+            {sendingPixQuoteId === qId
+              ? 'Gerando Novo Pix...'
+              : pixExpired
+              ? 'Reenviar Novo Pix (Expirado)'
+              : 'Enviar Pix no WhatsApp'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPixModalRenewalMode(pixExpired);
+            setPixModalQuote(quote);
+          }}
+          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+          title="Gerar QR Code Pix e Código Copia e Cola"
+        >
+          <Zap className="w-3.5 h-3.5" />
+          <span>Gerar / Ver Pix QR Code</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleConfirmPayment(quote)}
+          className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+          title="Confirmar recebimento do Pix"
+        >
+          <CreditCard className="w-3.5 h-3.5" />
+          <span>Confirmar Pagamento (Pix Recebido)</span>
+        </button>
+      </>
+    );
+  };
+
   // Step definitions for the progress indicator
   const pipelineSteps: { key: PipelineStageKey; label: string; number: number }[] = [
     { key: 'pending_review', label: '1. Análise', number: 1 },
@@ -354,7 +455,16 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
 
         {/* Financial KPI Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
-          <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setStageFilter(stageFilter === 'unpaid' ? 'all' : 'unpaid')}
+            className={`text-left bg-amber-50/70 border rounded-xl p-3.5 flex items-center justify-between transition-all cursor-pointer ${
+              stageFilter === 'unpaid'
+                ? 'border-amber-500 ring-2 ring-amber-300'
+                : 'border-amber-200 hover:border-amber-400'
+            }`}
+            title="Clique para filtrar todos os pedidos pendentes de pagamento"
+          >
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 font-mono block">
                 Total Pendente de Pagamento
@@ -363,13 +473,13 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                 {formatCurrency(totalPendingPayment)}
               </div>
               <span className="text-[11px] text-amber-700">
-                {countPendingPayment} pedido(s) aguardando Pix
+                {countPendingPayment} pedido(s) a receber • clique p/ filtrar
               </span>
             </div>
             <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
               <Clock className="w-5 h-5" />
             </div>
-          </div>
+          </button>
 
           <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 flex items-center justify-between">
             <div>
@@ -419,6 +529,19 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
             }`}
           >
             Todos ({clientQuotes.length})
+          </button>
+
+          <button
+            onClick={() => setStageFilter('unpaid')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
+              stageFilter === 'unpaid'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'bg-rose-50 text-rose-900 hover:bg-rose-100 border border-rose-200'
+            }`}
+            title="Pedidos em qualquer etapa (inclusive em produção ou prontos) ainda não pagos"
+          >
+            <DollarSign className="w-3.5 h-3.5" />
+            <span>A Receber ({countPendingPayment})</span>
           </button>
 
           <button
@@ -799,6 +922,16 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                         </button>
 
                         <button
+                          type="button"
+                          onClick={() => handleSendToQueueUnpaid(quote)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1E3E24] hover:bg-[#152D19] text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                          title="Mandar direto para a fila de impressão e cobrar o Pix depois"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Ir p/ Fila (Pagar Depois)</span>
+                        </button>
+
+                        <button
                           onClick={() => handleOpenWhatsApp(quote)}
                           className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer flex items-center gap-1.5"
                         >
@@ -811,52 +944,16 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                     {/* ETAPA 2: Aguardando Pagamento (Pix) */}
                     {stage === 'awaiting_payment' && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => handleSendPixWhatsApp(quote)}
-                          disabled={sendingPixQuoteId === qId}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 ${
-                            pixExpired
-                              ? 'bg-orange-600 hover:bg-orange-700'
-                              : 'bg-[#1E8E3E] hover:bg-[#177332]'
-                          }`}
-                          title={
-                            pixExpired
-                              ? 'Gerar novo Pix (24h) e avisar cliente no WhatsApp que o anterior expirou'
-                              : 'Gerar Pix (se necessário) e enviar cobrança completa no WhatsApp'
-                          }
-                        >
-                          {pixExpired ? <RefreshCw className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
-                          <span>
-                            {sendingPixQuoteId === qId
-                              ? 'Gerando Novo Pix...'
-                              : pixExpired
-                              ? 'Reenviar Novo Pix (Expirado)'
-                              : 'Enviar Pix no WhatsApp'}
-                          </span>
-                        </button>
+                        {renderPixBillingActions(quote, qId, pixExpired, isPaid)}
 
                         <button
                           type="button"
-                          onClick={() => {
-                            setPixModalRenewalMode(pixExpired);
-                            setPixModalQuote(quote);
-                          }}
-                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
-                          title="Gerar QR Code Pix e Código Copia e Cola"
+                          onClick={() => handleSendToQueueUnpaid(quote)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1E3E24] hover:bg-[#152D19] text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                          title="Liberar para a fila de impressão mesmo antes do pagamento"
                         >
-                          <Zap className="w-3.5 h-3.5" />
-                          <span>Gerar / Ver Pix QR Code</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleConfirmPayment(quote)}
-                          className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
-                          title="Confirmar recebimento do Pix e liberar para fila de impressão"
-                        >
-                          <CreditCard className="w-3.5 h-3.5" />
-                          <span>Confirmar Pagamento (Pix Recebido)</span>
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Liberar p/ Fila (Pagar Depois)</span>
                         </button>
 
                         {isRevised && (
@@ -892,7 +989,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                       </>
                     )}
 
-                    {/* ETAPA 3: Fila de Impressão (Pago / Liberado) */}
+                    {/* ETAPA 3: Fila de Impressão */}
                     {stage === 'queued' && (
                       <>
                         <button
@@ -904,14 +1001,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                           <span>▶ Iniciar Impressão</span>
                         </button>
 
-                        <button
-                          onClick={() => handleUndoPayment(quote)}
-                          className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer flex items-center gap-1.5"
-                          title="Desfazer baixa do pagamento"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Desfazer Baixa</span>
-                        </button>
+                        {renderPixBillingActions(quote, qId, pixExpired, isPaid)}
                       </>
                     )}
 
@@ -935,6 +1025,8 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                           <Pause className="w-3 h-3 text-slate-600" />
                           <span>Pausar (Voltar Fila)</span>
                         </button>
+
+                        {renderPixBillingActions(quote, qId, pixExpired, isPaid)}
                       </>
                     )}
 
@@ -949,6 +1041,8 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
                           <Share2 className="w-3.5 h-3.5" />
                           <span>🎉 Avisar no WhatsApp (Pronto)</span>
                         </button>
+
+                        {renderPixBillingActions(quote, qId, pixExpired, isPaid)}
 
                         <button
                           onClick={() => handleReopenProduction(quote)}
@@ -1035,17 +1129,29 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
           }}
           onPaymentSuccess={(paidId) => {
             if (onQuoteUpdated) {
+              const keepStage = ['queued', 'in_production', 'completed'].includes(pixModalQuote.status);
               onQuoteUpdated({
                 ...pixModalQuote,
                 id: paidId,
                 paymentStatus: 'paid',
-                status: 'queued',
+                status: keepStage ? pixModalQuote.status : 'queued',
                 paidAt: new Date().toISOString(),
               });
             }
             setPixModalQuote(null);
             setPixModalRenewalMode(false);
           }}
+        />
+      )}
+
+      {/* Receipt Modal Preview */}
+      {receiptModalQuote && (
+        <ReceiptModal
+          isOpen={Boolean(receiptModalQuote)}
+          onClose={() => setReceiptModalQuote(null)}
+          quote={receiptModalQuote}
+          materials={materials}
+          isMakerView={true}
         />
       )}
 

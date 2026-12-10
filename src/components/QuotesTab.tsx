@@ -3,7 +3,8 @@ import { SavedQuote, Material, Printer } from '../lib/types';
 import { formatCurrency } from '../lib/calculator';
 import { ProposalModal } from './ProposalModal';
 import { PixPaymentModal } from './PixPaymentModal';
-import { FileText, Copy, Check, Trash2, Eye, Search, Download, Lock, Zap } from 'lucide-react';
+import { ReceiptModal } from './ReceiptModal';
+import { FileText, Copy, Check, Trash2, Eye, Search, Download, Lock, Zap, Receipt } from 'lucide-react';
 
 interface QuotesTabProps {
   quotes: SavedQuote[];
@@ -23,6 +24,7 @@ export const QuotesTab: React.FC<QuotesTabProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedQuote, setSelectedQuote] = useState<SavedQuote | null>(null);
   const [pixModalQuote, setPixModalQuote] = useState<SavedQuote | null>(null);
+  const [receiptModalQuote, setReceiptModalQuote] = useState<SavedQuote | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const filteredQuotes = quotes.filter(
@@ -186,6 +188,16 @@ Prazo de produção: 1 a 2 dias úteis.`;
                               <Zap className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          {q.paymentStatus === 'paid' && (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptModalQuote(q)}
+                              className="p-1.5 rounded-md text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 transition-colors cursor-pointer"
+                              title="Ver / Enviar Recibo de Pagamento"
+                            >
+                              <Receipt className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {q.status === 'in_production' || q.status === 'completed' ? (
                             <span
                               className="p-1.5 rounded-md text-slate-300 cursor-not-allowed inline-flex items-center justify-center"
@@ -249,16 +261,28 @@ Prazo de produção: 1 a 2 dias úteis.`;
           }}
           onPaymentSuccess={(paidId) => {
             if (onQuoteUpdated) {
+              const keepStage = ['queued', 'in_production', 'completed'].includes(pixModalQuote.status);
               onQuoteUpdated({
                 ...pixModalQuote,
                 id: paidId,
                 paymentStatus: 'paid',
-                status: 'queued',
+                status: keepStage ? pixModalQuote.status : 'queued',
                 paidAt: new Date().toISOString(),
               });
             }
             setPixModalQuote(null);
           }}
+        />
+      )}
+
+      {/* Receipt Modal (Maker) */}
+      {receiptModalQuote && (
+        <ReceiptModal
+          isOpen={Boolean(receiptModalQuote)}
+          onClose={() => setReceiptModalQuote(null)}
+          quote={receiptModalQuote}
+          materials={materials}
+          isMakerView={true}
         />
       )}
 

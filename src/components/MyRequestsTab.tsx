@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { SavedQuote, Material, Printer, AuthUser } from '../lib/types';
 import { formatCurrency } from '../lib/calculator';
 import { PIPELINE_STAGES, PipelineStageKey, getQuoteStage } from '../lib/pipeline';
-import { MessageSquare, Lock, Check, Zap, Clock } from 'lucide-react';
+import { MessageSquare, Lock, Check, Zap, Clock, FileText } from 'lucide-react';
 import { PixPaymentModal } from './PixPaymentModal';
+import { ReceiptModal } from './ReceiptModal';
 
 interface MyRequestsTabProps {
   quotes: SavedQuote[];
@@ -12,15 +13,19 @@ interface MyRequestsTabProps {
   printers: Printer[];
   onOpenMakerWorld: () => void;
   onDeleteQuote?: (id: string) => Promise<void>;
+  onQuoteUpdated?: (updatedQuote: SavedQuote) => void;
 }
 
 export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
   quotes,
   currentUser,
+  materials,
   onOpenMakerWorld,
   onDeleteQuote,
+  onQuoteUpdated,
 }) => {
   const [payingQuote, setPayingQuote] = useState<SavedQuote | null>(null);
+  const [receiptQuote, setReceiptQuote] = useState<SavedQuote | null>(null);
 
   // Filter quotes belonging to this client (by email or phone)
   const clientCleanPhone = currentUser.phone ? currentUser.phone.replace(/\D/g, '') : '';
@@ -63,7 +68,7 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
     { key: 'completed', label: '5. Pronto', number: 5 },
   ];
 
-  const getStageDescription = (stage: PipelineStageKey, isRevised?: boolean) => {
+  const getStageDescription = (stage: PipelineStageKey, isRevised?: boolean, isPaid?: boolean) => {
     switch (stage) {
       case 'pending_review':
         return 'O Maker está conferindo os parâmetros no software fatiador para confirmar seu orçamento.';
@@ -72,11 +77,17 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
           ? 'Orçamento revisado tecnicamente pelo Maker! Aguardando confirmação do pagamento.'
           : 'Orçamento aprovado pelo Maker! Aguardando pagamento para entrar na fila de impressão.';
       case 'queued':
-        return 'Pagamento confirmado! Sua peça está na fila da bancada para a próxima impressora disponível.';
+        return isPaid
+          ? 'Pagamento confirmado! Sua peça está na fila da bancada para a próxima impressora disponível.'
+          : 'Peça liberada na fila de impressão da bancada! Pagamento Pix disponível abaixo.';
       case 'in_production':
-        return 'Sua peça está sendo impressa agora mesmo na máquina 3D!';
+        return isPaid
+          ? 'Sua peça está sendo impressa agora mesmo na máquina 3D!'
+          : 'Sua peça está sendo impressa agora mesmo na máquina 3D! Pagamento Pix disponível abaixo.';
       case 'completed':
-        return 'Impressão concluída com sucesso! Sua peça está pronta para entrega ou retirada.';
+        return isPaid
+          ? 'Impressão concluída com sucesso! Sua peça está pronta para entrega ou retirada.'
+          : 'Impressão concluída com sucesso! Realize o pagamento via Pix para liberar a entrega ou retirada.';
       case 'cancelled':
         return 'Este pedido foi cancelado.';
       default:
@@ -204,7 +215,7 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
                     </h3>
 
                     <p className="text-xs text-[#5C5349]">
-                      {getStageDescription(stage, q.isRevised)}
+                      {getStageDescription(stage, q.isRevised, isPaid)}
                     </p>
                   </div>
 
@@ -320,13 +331,13 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {/* Bloqueio de Pagamento: Só libera na Etapa 2 (Aguardando Pagamento) */}
+                    {/* Bloqueio de Pagamento: Só bloqueia na Etapa 1 (Análise Técnica); nas demais etapas pode pagar antes, durante ou depois */}
                     {stage === 'pending_review' ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#E4DED5] text-[#554B3E] rounded-lg border border-[#8E8070]">
                         <Clock className="w-3.5 h-3.5 text-[#554B3E]" />
                         <span>Em Análise pelo Maker</span>
                       </span>
-                    ) : !isPaid && stage === 'awaiting_payment' ? (
+                    ) : !isPaid && stage !== 'cancelled' ? (
                       <button
                         type="button"
                         onClick={() => setPayingQuote(q)}
@@ -334,6 +345,15 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
                       >
                         <Zap className="w-3.5 h-3.5 text-amber-300" />
                         <span>Pagar com Pix (QR Code)</span>
+                      </button>
+                    ) : isPaid ? (
+                      <button
+                        type="button"
+                        onClick={() => setReceiptQuote(q)}
+                        className="btn-paper inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer text-[#1E3E24] border-[#1E3E24]"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Ver / Baixar Recibo</span>
                       </button>
                     ) : null}
 
@@ -366,6 +386,30 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
           isOpen={Boolean(payingQuote)}
           onClose={() => setPayingQuote(null)}
           quote={payingQuote}
+          onPaymentSuccess={(paidId) => {
+            if (onQuoteUpdated) {
+              const keepStage = ['queued', 'in_production', 'completed'].includes(payingQuote.status);
+              onQuoteUpdated({
+                ...payingQuote,
+                id: paidId,
+                paymentStatus: 'paid',
+                status: keepStage ? payingQuote.status : 'queued',
+                paidAt: new Date().toISOString(),
+              });
+            }
+            setPayingQuote(null);
+          }}
+        />
+      )}
+
+      {/* Modal de Recibo de Pagamento */}
+      {receiptQuote && (
+        <ReceiptModal
+          isOpen={Boolean(receiptQuote)}
+          onClose={() => setReceiptQuote(null)}
+          quote={receiptQuote}
+          materials={materials}
+          isMakerView={false}
         />
       )}
 

@@ -215,10 +215,12 @@ export interface PublicPaymentQuote {
   quantity?: number;
   isRevised?: boolean;
   revisionNotes?: string;
+  shippingCost?: number;
   finalAmount: number;
   modelTitle: string;
   coverUrl?: string | null;
-  items?: { name: string; quantity?: number }[];
+  items?: { name: string; quantity?: number; materialName?: string }[];
+  consumables?: { name: string; quantity?: number }[];
   pixPayment?: PixPaymentData | null;
 }
 

@@ -498,6 +498,9 @@ router.get('/payments/public/:quoteId', async (req, res) => {
       return res.status(404).json({ error: 'Orçamento não encontrado.' });
     }
 
+    const allMaterials = await MaterialModel.find().select('_id name type').lean();
+    const matMap = new Map(allMaterials.map((m) => [m._id.toString(), m.name || m.type || '']));
+
     return res.json({
       success: true,
       quote: {
@@ -511,10 +514,21 @@ router.get('/payments/public/:quoteId', async (req, res) => {
         quantity: quote.quantity || 1,
         isRevised: !!quote.isRevised,
         revisionNotes: quote.revisionNotes || '',
+        shippingCost: Number((quote.calculation?.shippingCost || quote.shippingCost || 0).toFixed(2)),
         finalAmount: Number((quote.calculation?.finalPriceWithShipping || quote.calculation?.salePriceCash || 0).toFixed(2)),
         modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name || 'Impressão 3D',
         coverUrl: quote.makerWorldData?.coverUrl || null,
-        items: (quote.items || []).map((i) => ({ name: i.name, quantity: i.quantity || 1 })),
+        items: (quote.items || []).map((i) => ({
+          name: i.name,
+          quantity: i.quantity || 1,
+          materialName: i.materialId ? matMap.get(i.materialId) || '' : '',
+        })),
+        consumables: (quote.consumables || [])
+          .filter((c) => c.name?.trim() && (Number(c.cost) || 0) > 0)
+          .map((c) => ({
+            name: c.name.trim(),
+            quantity: c.quantity ?? 1,
+          })),
         pixPayment: quote.pixPayment || null,
       },
     });
@@ -707,14 +721,16 @@ router.get('/payments/status/:quoteId', async (req, res) => {
             if (mpPayment.status === 'approved') {
               quote.paymentStatus = 'paid';
               quote.paidAt = new Date(mpPayment.date_approved || Date.now());
-              // Transição automática: avança para a Fila de Impressão (Etapa 3)!
-              quote.status = 'queued';
+              // Avança para a Fila de Impressão apenas se ainda não estiver em produção ou concluído
+              if (!['queued', 'in_production', 'completed'].includes(quote.status)) {
+                quote.status = 'queued';
+              }
               await quote.save();
 
               return res.json({
                 paid: true,
                 paymentStatus: 'paid',
-                status: 'queued',
+                status: quote.status,
                 paidAt: quote.paidAt,
                 approvedNow: true,
               });
@@ -772,12 +788,14 @@ router.post('/webhooks/mercadopago', async (req, res) => {
             if (quote) {
               quote.paymentStatus = 'paid';
               quote.paidAt = new Date(mpPayment.date_approved || Date.now());
-              quote.status = 'queued'; // Avança automaticamente para Etapa 3 (Fila de Impressão)!
+              if (!['queued', 'in_production', 'completed'].includes(quote.status)) {
+                quote.status = 'queued';
+              }
               if (quote.pixPayment) {
                 quote.pixPayment.status = 'approved';
               }
               await quote.save();
-              console.log(`[Mercado Pago Webhook] Orçamento #${quote.quoteNumber} aprovado e movido para Fila de Impressão!`);
+              console.log(`[Mercado Pago Webhook] Orçamento #${quote.quoteNumber} pago! Etapa atual: ${quote.status}`);
             }
           }
         }

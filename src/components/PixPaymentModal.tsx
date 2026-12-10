@@ -235,7 +235,19 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
                 Pagamento Confirmado! 🎉
               </h4>
               <p className="text-xs text-slate-600 max-w-xs mx-auto">
-                Identificamos seu Pix no Mercado Pago com sucesso. Seu pedido foi liberado e entrou na <strong>Fila de Impressão</strong> da bancada!
+                {quote.status === 'completed' ? (
+                  <>
+                    Identificamos seu Pix no Mercado Pago com sucesso. Sua peça já está pronta para <strong>entrega ou retirada</strong>!
+                  </>
+                ) : quote.status === 'in_production' ? (
+                  <>
+                    Identificamos seu Pix no Mercado Pago com sucesso. Seu pedido continua normalmente <strong>em produção</strong>!
+                  </>
+                ) : (
+                  <>
+                    Identificamos seu Pix no Mercado Pago com sucesso. Seu pedido foi liberado e está na <strong>Fila de Impressão</strong> da bancada!
+                  </>
+                )}
               </p>
               <div className="pt-2 font-mono text-xs font-bold text-emerald-800 bg-emerald-50 py-1.5 px-3 rounded-lg inline-block border border-emerald-200">
                 Valor Pago: {formatCurrency(finalVal)}
@@ -398,6 +410,7 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
                             modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name,
                             finalPrice: finalVal,
                             qrCode: pixData.qrCode,
+                            status: quote.status,
                           })
                         : formatWhatsAppPixChargeMessage({
                             quoteId,
@@ -406,6 +419,7 @@ export const PixPaymentModal: React.FC<PixPaymentModalProps> = ({
                             modelTitle: quote.makerWorldData?.modelTitle || quote.items?.[0]?.name,
                             finalPrice: finalVal,
                             qrCode: pixData.qrCode,
+                            status: quote.status,
                           })
                     )}
                     target="_blank"

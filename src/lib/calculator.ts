@@ -637,15 +637,31 @@ export function formatWhatsAppPixChargeMessage(params: {
   modelTitle?: string;
   finalPrice: number;
   qrCode?: string;
+  status?: string;
 }): string {
-  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice, qrCode } = params;
+  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice, qrCode, status } = params;
   const link = getPublicPixLink(quoteId);
   const firstName = (customerName || 'Cliente').trim().split(/\s+/)[0] || 'Cliente';
+  const pieceLabel = modelTitle || 'Impressão 3D';
+
+  const introLine =
+    status === 'completed'
+      ? `Seu pedido *#${quoteNumber}* (${pieceLabel}) já está *pronto*! Segue o Pix para finalizar o pagamento:`
+      : status === 'in_production'
+      ? `Seu pedido *#${quoteNumber}* (${pieceLabel}) já está *em produção*! Segue o Pix para pagamento:`
+      : `Seu pedido *#${quoteNumber}* (${pieceLabel}) está aprovado e pronto para pagamento:`;
+
+  const footerLine =
+    status === 'completed'
+      ? `Assim que o Pix for confirmado, liberamos a entrega/retirada da sua peça! 🚀`
+      : status === 'in_production'
+      ? `Assim que o Pix for pago, a confirmação cai automaticamente no seu pedido! 🚀`
+      : `Assim que o Pix for pago, a confirmação cai na hora e sua peça entra na fila de impressão! 🚀`;
 
   const parts = [
     `Olá *${firstName}*! Aqui é da *BagreLab* 🐟`,
     ``,
-    `Seu pedido *#${quoteNumber}* (${modelTitle || 'Impressão 3D'}) está aprovado e pronto para pagamento:`,
+    introLine,
     `💰 *Valor Total (Pix):* ${formatCurrency(finalPrice)}`,
     ``,
     `🔗 *Acesse o link abaixo para ver o QR Code ou copiar em 1 clique:*`,
@@ -662,7 +678,7 @@ export function formatWhatsAppPixChargeMessage(params: {
 
   parts.push(
     ``,
-    `Assim que o Pix for pago, a confirmação cai na hora e sua peça entra na fila de impressão! 🚀`
+    footerLine
   );
 
   return parts.join('\n');
@@ -695,12 +711,22 @@ export function formatWhatsAppExpiredPixMessage(params: {
   modelTitle?: string;
   finalPrice: number;
   qrCode?: string;
+  status?: string;
 }): string {
-  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice, qrCode } = params;
+  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice, qrCode, status } = params;
   const link = getPublicPixLink(quoteId);
   const firstName = (customerName || 'Cliente').trim().split(/\s+/)[0] || 'Cliente';
 
+  const footerLine =
+    status === 'completed'
+      ? `Assim que o pagamento for confirmado, liberamos a entrega/retirada! 🚀`
+      : status === 'in_production'
+      ? `Assim que o pagamento for confirmado, daremos baixa automática no seu pedido! 🚀`
+      : `Assim que o pagamento for confirmado, sua peça já entra automaticamente na fila de impressão! 🚀`;
+
   const parts = [
+    `🤖 _Mensagem gerada automaticamente_`,
+    ``,
     `Olá *${firstName}*!`,
     ``,
     `Passando para avisar que o código Pix anterior do seu pedido *#${quoteNumber}* (${modelTitle || 'Impressão 3D'}) acabou expirando pelo prazo de validade ⏳`,
@@ -723,9 +749,117 @@ export function formatWhatsAppExpiredPixMessage(params: {
 
   parts.push(
     ``,
-    `Assim que o pagamento for confirmado, sua peça já entra automaticamente na fila de impressão! 🚀`,
+    footerLine,
     `_(Se preferir cancelar ou alterar algo no pedido, é só me avisar por aqui.)_`
   );
 
   return parts.join('\n');
+}
+
+function intUnderThousandToWords(n: number): string {
+  const units = ['', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'];
+  const teens = ['dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
+  const tens = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'];
+  const hundreds = ['', 'cento', 'duzentos', 'trezentos', 'quatrocentos', 'quinhentos', 'seiscentos', 'setecentos', 'oitocentos', 'novecentos'];
+
+  if (n === 0) return '';
+  if (n === 100) return 'cem';
+
+  const parts: string[] = [];
+  const h = Math.floor(n / 100);
+  const rem = n % 100;
+
+  if (h > 0) parts.push(hundreds[h]);
+  if (rem >= 10 && rem <= 19) {
+    parts.push(teens[rem - 10]);
+  } else {
+    const t = Math.floor(rem / 10);
+    const u = rem % 10;
+    if (t > 0) parts.push(tens[t]);
+    if (u > 0) parts.push(units[u]);
+  }
+
+  return parts.join(' e ');
+}
+
+/**
+ * Converte valor numérico em reais (BRL) para texto por extenso
+ */
+export function numberToBRLWords(value: number): string {
+  const safeVal = Math.max(0, Math.round((Number(value) || 0) * 100));
+  if (safeVal === 0) return 'zero reais';
+
+  const reais = Math.floor(safeVal / 100);
+  const centavos = safeVal % 100;
+
+  const formatReais = (n: number): string => {
+    if (n === 0) return '';
+    if (n === 1) return 'um real';
+    const thousands = Math.floor(n / 1000);
+    const rest = n % 1000;
+    const chunks: string[] = [];
+
+    if (thousands > 0) {
+      chunks.push(thousands === 1 ? 'mil' : `${intUnderThousandToWords(thousands)} mil`);
+    }
+    if (rest > 0) {
+      const restWords = intUnderThousandToWords(rest);
+      if (thousands > 0 && (rest < 100 || rest % 100 === 0)) {
+        chunks.push(`e ${restWords}`);
+      } else {
+        chunks.push(restWords);
+      }
+    }
+
+    return `${chunks.join(' ')} reais`;
+  };
+
+  const formatCentavos = (c: number): string => {
+    if (c === 0) return '';
+    if (c === 1) return 'um centavo';
+    return `${intUnderThousandToWords(c)} centavos`;
+  };
+
+  const reaisStr = formatReais(reais);
+  const centavosStr = formatCentavos(centavos);
+
+  if (reaisStr && centavosStr) return `${reaisStr} e ${centavosStr}`;
+  return reaisStr || centavosStr;
+}
+
+/**
+ * Gera link público direto para visualizar e baixar o Recibo de Pagamento
+ */
+export function getPublicReceiptLink(quoteId: string): string {
+  const origin = typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'https://bagrelab.pampo.tech';
+  return `${origin}/?recibo=${quoteId}`;
+}
+
+/**
+ * Gera mensagem de envio do Recibo de Pagamento pelo WhatsApp
+ */
+export function formatWhatsAppReceiptMessage(params: {
+  quoteId: string;
+  quoteNumber: string;
+  customerName: string;
+  modelTitle?: string;
+  finalPrice: number;
+}): string {
+  const { quoteId, quoteNumber, customerName, modelTitle, finalPrice } = params;
+  const link = getPublicReceiptLink(quoteId);
+  const firstName = (customerName || 'Cliente').trim().split(/\s+/)[0] || 'Cliente';
+
+  return [
+    `Olá *${firstName}*! Aqui é da *BagreLab* 🐟`,
+    ``,
+    `Segue o *Recibo de Pagamento* do seu pedido *#${quoteNumber}* (${modelTitle || 'Impressão 3D'}):`,
+    `✅ *Valor Pago:* ${formatCurrency(finalPrice)}`,
+    ``,
+    `🧾 *Acesse abaixo para visualizar ou salvar em PDF:*`,
+    link,
+    ``,
+    `Obrigado pela preferência! 🙌`,
+  ].join('\n');
 }

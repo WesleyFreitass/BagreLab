@@ -19,14 +19,16 @@ import {
   ExternalLink,
   ArrowLeft,
   MessageSquare,
+  FileText,
 } from 'lucide-react';
 
 interface PublicPixPageProps {
   quoteId: string;
   onExit: () => void;
+  onOpenReceipt?: (quoteId: string) => void;
 }
 
-export const PublicPixPage: React.FC<PublicPixPageProps> = ({ quoteId, onExit }) => {
+export const PublicPixPage: React.FC<PublicPixPageProps> = ({ quoteId, onExit, onOpenReceipt }) => {
   const [quote, setQuote] = useState<PublicPaymentQuote | null>(null);
   const [pixData, setPixData] = useState<PixPaymentData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -232,16 +234,42 @@ export const PublicPixPage: React.FC<PublicPixPageProps> = ({ quoteId, onExit })
                   Pagamento Confirmado! 🎉
                 </h2>
                 <p className="text-xs sm:text-sm text-[#5C5349] max-w-sm mx-auto">
-                  Recebemos seu Pix para o pedido <strong>#{quote.quoteNumber}</strong> ({quote.modelTitle}). Sua peça já está liberada na <strong>Fila de Impressão</strong> da bancada!
+                  {quote.status === 'completed' ? (
+                    <>
+                      Recebemos seu Pix para o pedido <strong>#{quote.quoteNumber}</strong> ({quote.modelTitle}). Sua peça já está pronta para <strong>entrega ou retirada</strong>!
+                    </>
+                  ) : quote.status === 'in_production' ? (
+                    <>
+                      Recebemos seu Pix para o pedido <strong>#{quote.quoteNumber}</strong> ({quote.modelTitle}). Sua peça continua <strong>em produção</strong> na oficina!
+                    </>
+                  ) : (
+                    <>
+                      Recebemos seu Pix para o pedido <strong>#{quote.quoteNumber}</strong> ({quote.modelTitle}). Sua peça já está liberada na <strong>Fila de Impressão</strong> da bancada!
+                    </>
+                  )}
                 </p>
                 <div className="metric-box inline-block px-4 py-2 text-xs font-mono-tech font-bold text-[#1E3E24]">
                   Valor Pago: {formatCurrency(quote.finalAmount)}
                 </div>
-                <div className="pt-3">
+                <div className="pt-3 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenReceipt) {
+                        onOpenReceipt(quote.id);
+                      } else if (typeof window !== 'undefined') {
+                        window.location.href = `/?recibo=${quote.id}`;
+                      }
+                    }}
+                    className="btn-forest px-5 py-2.5 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Ver / Baixar Recibo (PDF)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={onExit}
-                    className="btn-forest px-5 py-2.5 text-xs font-bold cursor-pointer"
+                    className="btn-paper px-4 py-2.5 text-xs font-semibold cursor-pointer"
                   >
                     Acessar Portal BagreLab
                   </button>

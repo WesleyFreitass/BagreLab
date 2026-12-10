@@ -45,12 +45,18 @@ import { QuotesTab } from './components/QuotesTab';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { LocalRoleSwitcher } from './components/LocalRoleSwitcher';
 import { PublicPixPage } from './components/PublicPixPage';
+import { PublicReceiptPage } from './components/PublicReceiptPage';
 
 export function App() {
   const [publicPayQuoteId, setPublicPayQuoteId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
     return params.get('pagar');
+  });
+  const [publicReceiptQuoteId, setPublicReceiptQuoteId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('recibo');
   });
   const [currentUser, setCurrentUser] = useState<AuthUser>(getStoredAuthUser);
   const [activeTab, setActiveTab] = useState<TabType>(() => {
@@ -319,8 +325,37 @@ export function App() {
     return (
       <PublicPixPage
         quoteId={publicPayQuoteId}
+        onOpenReceipt={(receiptId) => {
+          setPublicPayQuoteId(null);
+          setPublicReceiptQuoteId(receiptId);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', `/?recibo=${receiptId}`);
+          }
+        }}
         onExit={() => {
           setPublicPayQuoteId(null);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/');
+          }
+        }}
+      />
+    );
+  }
+
+  // Recibo público direto via link de WhatsApp (?recibo=<quoteId>)
+  if (publicReceiptQuoteId) {
+    return (
+      <PublicReceiptPage
+        quoteId={publicReceiptQuoteId}
+        onOpenPayment={(payId) => {
+          setPublicReceiptQuoteId(null);
+          setPublicPayQuoteId(payId);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', `/?pagar=${payId}`);
+          }
+        }}
+        onExit={() => {
+          setPublicReceiptQuoteId(null);
           if (typeof window !== 'undefined') {
             window.history.replaceState({}, '', '/');
           }
@@ -405,6 +440,7 @@ export function App() {
             printers={printers}
             onOpenMakerWorld={() => setActiveTab('makerworld')}
             onDeleteQuote={handleDeleteQuote}
+            onQuoteUpdated={handleSyncQuote}
           />
         )}
 
