@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SavedQuote, Material, Printer, WorkshopSettings } from '../lib/types';
+import { SavedQuote, Material, Printer, WorkshopSettings, Customer } from '../lib/types';
 import {
   formatCurrency,
   formatWhatsAppRevisedQuoteMessage,
@@ -47,6 +47,7 @@ interface ClientRequestsTabProps {
   materials: Material[];
   printers: Printer[];
   settings: WorkshopSettings;
+  customers?: Customer[];
   onUpdateStatus: (id: string, status: SavedQuote['status']) => Promise<void>;
   onDeleteQuote: (id: string) => Promise<void>;
   onSaveQuote: (quote: Partial<SavedQuote>) => Promise<SavedQuote>;
@@ -59,6 +60,7 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
   materials,
   printers,
   settings,
+  customers = [],
   onDeleteQuote,
   onSaveQuote,
   onQuoteUpdated,
@@ -1151,11 +1153,8 @@ export const ClientRequestsTab: React.FC<ClientRequestsTabProps> = ({
           onClose={() => setReceiptModalQuote(null)}
           quote={receiptModalQuote}
           materials={materials}
+          customers={customers}
           isMakerView={true}
-          onSaveCustomerName={async (q, fullName) => {
-            const updated = await onSaveQuote({ ...q, customerName: fullName });
-            setReceiptModalQuote(updated);
-          }}
         />
       )}
 

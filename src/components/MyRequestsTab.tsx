@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SavedQuote, Material, Printer, AuthUser } from '../lib/types';
+import { SavedQuote, Material, Printer, AuthUser, Customer } from '../lib/types';
 import { formatCurrency } from '../lib/calculator';
 import { PIPELINE_STAGES, PipelineStageKey, getQuoteStage } from '../lib/pipeline';
 import { MessageSquare, Lock, Check, Zap, Clock, FileText } from 'lucide-react';
@@ -11,6 +11,7 @@ interface MyRequestsTabProps {
   currentUser: AuthUser;
   materials: Material[];
   printers: Printer[];
+  customers?: Customer[];
   onOpenMakerWorld: () => void;
   onDeleteQuote?: (id: string) => Promise<void>;
   onQuoteUpdated?: (updatedQuote: SavedQuote) => void;
@@ -20,6 +21,7 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
   quotes,
   currentUser,
   materials,
+  customers = [],
   onOpenMakerWorld,
   onDeleteQuote,
   onQuoteUpdated,
@@ -409,6 +411,7 @@ export const MyRequestsTab: React.FC<MyRequestsTabProps> = ({
           onClose={() => setReceiptQuote(null)}
           quote={receiptQuote}
           materials={materials}
+          customers={customers}
           isMakerView={false}
         />
       )}

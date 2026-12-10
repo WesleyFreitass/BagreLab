@@ -863,3 +863,43 @@ export function formatWhatsAppReceiptMessage(params: {
     `Obrigado pela preferência! 🙌`,
   ].join('\n');
 }
+
+/**
+ * Resolve o nome completo do cliente priorizando o cadastro oficial em Clientes
+ */
+export function resolveCustomerFullName(
+  quote: {
+    customerId?: string;
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+  },
+  customers: Customer[] = []
+): string {
+  if (!customers || customers.length === 0) {
+    return quote.customerName || 'Cliente';
+  }
+
+  if (quote.customerId) {
+    const byId = customers.find((c) => c.id === quote.customerId);
+    if (byId?.name?.trim()) return byId.name.trim();
+  }
+
+  if (quote.customerEmail?.trim()) {
+    const targetEmail = quote.customerEmail.trim().toLowerCase();
+    const byEmail = customers.find((c) => c.email?.trim().toLowerCase() === targetEmail);
+    if (byEmail?.name?.trim()) return byEmail.name.trim();
+  }
+
+  const cleanPhone = (quote.customerPhone || '').replace(/\D/g, '');
+  if (cleanPhone.length >= 8) {
+    const suffix = cleanPhone.slice(-8);
+    const byPhone = customers.find((c) => {
+      const cPhone = (c.phone || '').replace(/\D/g, '');
+      return cPhone.length >= 8 && cPhone.slice(-8) === suffix;
+    });
+    if (byPhone?.name?.trim()) return byPhone.name.trim();
+  }
+
+  return quote.customerName || 'Cliente';
+}

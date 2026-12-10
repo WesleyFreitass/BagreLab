@@ -149,8 +149,12 @@ export function App() {
   // Customer handlers
   const handleSaveCustomer = async (customer: Partial<Customer>): Promise<Customer> => {
     const saved = await saveCustomerApi(customer);
-    const updated = await fetchCustomers();
-    setCustomers(updated);
+    const [updatedCustomers, updatedQuotes] = await Promise.all([
+      fetchCustomers(),
+      fetchQuotes(),
+    ]);
+    setCustomers(updatedCustomers);
+    setQuotes(updatedQuotes);
     return saved;
   };
 
@@ -416,6 +420,7 @@ export function App() {
             materials={materials}
             printers={printers}
             settings={settings}
+            customers={customers}
             onUpdateStatus={handleUpdateQuoteStatus}
             onDeleteQuote={handleDeleteQuote}
             onSaveQuote={handleSaveQuote}
@@ -438,6 +443,7 @@ export function App() {
             currentUser={currentUser}
             materials={materials}
             printers={printers}
+            customers={customers}
             onOpenMakerWorld={() => setActiveTab('makerworld')}
             onDeleteQuote={handleDeleteQuote}
             onQuoteUpdated={handleSyncQuote}
@@ -519,8 +525,8 @@ export function App() {
             quotes={quotes}
             materials={materials}
             printers={printers}
+            customers={customers}
             onDeleteQuote={handleDeleteQuote}
-            onSaveQuote={handleSaveQuote}
             onQuoteUpdated={handleSyncQuote}
           />
         )}

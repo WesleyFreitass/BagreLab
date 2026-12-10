@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SavedQuote, Material, Printer } from '../lib/types';
+import { SavedQuote, Material, Printer, Customer } from '../lib/types';
 import { formatCurrency } from '../lib/calculator';
 import { ProposalModal } from './ProposalModal';
 import { PixPaymentModal } from './PixPaymentModal';
@@ -10,8 +10,8 @@ interface QuotesTabProps {
   quotes: SavedQuote[];
   materials: Material[];
   printers: Printer[];
+  customers?: Customer[];
   onDeleteQuote: (id: string) => Promise<void>;
-  onSaveQuote?: (quote: Partial<SavedQuote>) => Promise<SavedQuote>;
   onQuoteUpdated?: (updatedQuote: SavedQuote) => void;
 }
 
@@ -19,8 +19,8 @@ export const QuotesTab: React.FC<QuotesTabProps> = ({
   quotes,
   materials,
   printers,
+  customers = [],
   onDeleteQuote,
-  onSaveQuote,
   onQuoteUpdated,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -284,15 +284,8 @@ Prazo de produção: 1 a 2 dias úteis.`;
           onClose={() => setReceiptModalQuote(null)}
           quote={receiptModalQuote}
           materials={materials}
+          customers={customers}
           isMakerView={true}
-          onSaveCustomerName={
-            onSaveQuote
-              ? async (q, fullName) => {
-                  const updated = await onSaveQuote({ ...q, customerName: fullName });
-                  setReceiptModalQuote(updated);
-                }
-              : undefined
-          }
         />
       )}
 

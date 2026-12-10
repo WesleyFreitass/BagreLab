@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { X, Printer as PrintIcon, Send, Link2, Check, Save, User } from 'lucide-react';
-import { SavedQuote, Material } from '../lib/types';
+import React, { useState } from 'react';
+import { X, Printer as PrintIcon, Send, Link2, Check } from 'lucide-react';
+import { SavedQuote, Material, Customer } from '../lib/types';
 import {
   buildWhatsAppUrl,
   formatWhatsAppReceiptMessage,
   getPublicReceiptLink,
+  resolveCustomerFullName,
 } from '../lib/calculator';
 import { ReceiptDocument } from './ReceiptDocument';
 
@@ -13,8 +14,8 @@ interface ReceiptModalProps {
   onClose: () => void;
   quote: SavedQuote | null;
   materials: Material[];
+  customers?: Customer[];
   isMakerView?: boolean;
-  onSaveCustomerName?: (quote: SavedQuote, fullName: string) => Promise<void>;
 }
 
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
@@ -22,25 +23,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   onClose,
   quote,
   materials,
+  customers = [],
   isMakerView = false,
-  onSaveCustomerName,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
-  const [receiptCustomerName, setReceiptCustomerName] = useState('');
-  const [isSavingName, setIsSavingName] = useState(false);
-  const [nameSavedFeedback, setNameSavedFeedback] = useState(false);
-
-  useEffect(() => {
-    setReceiptCustomerName(quote?.customerName || '');
-    setNameSavedFeedback(false);
-  }, [isOpen, quote?.id, quote?._id, quote?.customerName]);
 
   if (!isOpen || !quote) return null;
 
   const quoteId = quote.id || quote._id || '';
-  const effectiveCustomerName = receiptCustomerName.trim() || quote.customerName || 'Cliente';
-  const hasNameChanged = receiptCustomerName.trim().length > 0 && receiptCustomerName.trim() !== (quote.customerName || '').trim();
-  const isSingleWordName = !effectiveCustomerName.includes(' ');
+  const fullCustomerName = resolveCustomerFullName(quote, customers);
   const finalAmount =
     quote.calculation?.finalPriceWithShipping || quote.calculation?.salePriceCash || 0;
   const shippingCost = quote.calculation?.shippingCost || quote.shippingCost || 0;
@@ -73,27 +64,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     setTimeout(cleanup, 1500);
   };
 
-  const handleSaveCustomerName = async () => {
-    const trimmed = receiptCustomerName.trim();
-    if (!trimmed || !onSaveCustomerName) return;
-    setIsSavingName(true);
-    try {
-      await onSaveCustomerName(quote, trimmed);
-      setNameSavedFeedback(true);
-      setTimeout(() => setNameSavedFeedback(false), 2500);
-    } catch (err) {
-      console.error('Erro ao salvar nome completo:', err);
-    } finally {
-      setIsSavingName(false);
-    }
-  };
-
   const handleCopyLink = async () => {
     if (!quoteId) return;
     try {
-      if (hasNameChanged && onSaveCustomerName) {
-        await handleSaveCustomerName();
-      }
       await navigator.clipboard.writeText(getPublicReceiptLink(quoteId));
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
@@ -123,16 +96,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     formatWhatsAppReceiptMessage({
                       quoteId,
                       quoteNumber: quote.quoteNumber,
-                      customerName: effectiveCustomerName,
+                      customerName: fullCustomerName,
                       modelTitle,
                       finalPrice: finalAmount,
                     })
                   )}
-                  onClick={() => {
-                    if (hasNameChanged && onSaveCustomerName) {
-                      void handleSaveCustomerName();
-                    }
-                  }}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-[#1E8E3E] hover:bg-[#177332] shadow-xs transition-colors"
@@ -176,56 +144,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           </div>
         </div>
 
-        {/* Edição rápida do Nome Completo no Recibo (apenas Maker) */}
-        {isMakerView && (
-          <div className="bg-[#F6F3EC] border-b border-[#C8BFA8] px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 no-print">
-            <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="text-[11px] font-mono-tech font-bold uppercase text-[#4A4239] flex items-center gap-1.5 shrink-0">
-                <User className="w-3.5 h-3.5 text-[#1E3E24]" />
-                <span>Nome completo do cliente no recibo:</span>
-              </label>
-              <input
-                type="text"
-                value={receiptCustomerName}
-                onChange={(e) => setReceiptCustomerName(e.target.value)}
-                placeholder="Digite o nome completo do cliente..."
-                className="flex-1 bg-white border border-[#8E8070] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#221E1B] focus:outline-none focus:border-[#1E3E24]"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {isSingleWordName && (
-                <span className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
-                  Informe nome e sobrenome
-                </span>
-              )}
-              {onSaveCustomerName && (
-                <button
-                  type="button"
-                  disabled={!hasNameChanged || isSavingName}
-                  onClick={handleSaveCustomerName}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    nameSavedFeedback
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-[#1E3E24] hover:bg-[#152D19] text-white'
-                  }`}
-                >
-                  {nameSavedFeedback ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>
-                    {nameSavedFeedback ? 'Nome Salvo!' : isSavingName ? 'Salvando...' : 'Salvar Nome'}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Corpo do Recibo */}
         <div className="p-3 sm:p-6 overflow-y-auto max-h-[82vh]">
           <ReceiptDocument
             id="printable-receipt"
             quoteNumber={quote.quoteNumber}
-            customerName={effectiveCustomerName}
+            customerName={fullCustomerName}
             modelTitle={modelTitle}
             quantity={quote.quantity || 1}
             finalAmount={finalAmount}

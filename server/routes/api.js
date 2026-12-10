@@ -272,9 +272,54 @@ router.post('/customers', async (req, res) => {
   }
 });
 
+function escapeRegexChars(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function resolveCustomerForQuote(quote) {
+  if (!quote) return null;
+  if (quote.customerId && mongoose.Types.ObjectId.isValid(quote.customerId)) {
+    const byId = await CustomerModel.findById(quote.customerId).lean();
+    if (byId) return byId;
+  }
+  if (quote.customerEmail && quote.customerEmail.trim()) {
+    const escapedEmail = escapeRegexChars(quote.customerEmail.trim());
+    const byEmail = await CustomerModel.findOne({
+      email: { $regex: `^${escapedEmail}$`, $options: 'i' },
+    }).lean();
+    if (byEmail) return byEmail;
+  }
+  const cleanPhone = (quote.customerPhone || '').replace(/\D/g, '');
+  if (cleanPhone.length >= 8) {
+    const byPhone = await CustomerModel.findOne({
+      phone: { $regex: escapeRegexChars(cleanPhone.slice(-8)) },
+    }).lean();
+    if (byPhone) return byPhone;
+  }
+  return null;
+}
+
 router.put('/customers/:id', async (req, res) => {
   try {
     const customer = await CustomerModel.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    if (customer && customer.name) {
+      const orConditions = [{ customerId: customer._id.toString() }];
+      if (customer.email && customer.email.trim()) {
+        orConditions.push({
+          customerEmail: { $regex: `^${escapeRegexChars(customer.email.trim())}$`, $options: 'i' },
+        });
+      }
+      const cleanPhone = (customer.phone || '').replace(/\D/g, '');
+      if (cleanPhone.length >= 8) {
+        orConditions.push({
+          customerPhone: { $regex: escapeRegexChars(cleanPhone.slice(-8)) },
+        });
+      }
+      await QuoteModel.updateMany(
+        { $or: orConditions },
+        { $set: { customerName: customer.name, customerId: customer._id.toString() } }
+      );
+    }
     res.json(customer);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -498,6 +543,9 @@ router.get('/payments/public/:quoteId', async (req, res) => {
       return res.status(404).json({ error: 'Orçamento não encontrado.' });
     }
 
+    const linkedCustomer = await resolveCustomerForQuote(quote);
+    const resolvedCustomerName = linkedCustomer?.name?.trim() || quote.customerName;
+
     const allMaterials = await MaterialModel.find().select('_id name type').lean();
     const matMap = new Map(allMaterials.map((m) => [m._id.toString(), m.name || m.type || '']));
 
@@ -506,7 +554,7 @@ router.get('/payments/public/:quoteId', async (req, res) => {
       quote: {
         id: quote._id.toString(),
         quoteNumber: quote.quoteNumber,
-        customerName: quote.customerName,
+        customerName: resolvedCustomerName,
         date: quote.date,
         status: quote.status,
         paymentStatus: quote.paymentStatus,
